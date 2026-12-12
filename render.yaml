@@ -1,0 +1,22 @@
+# Optional: one-click deploy on Render (render.com). Create a "Blueprint" from this repository.
+services:
+  - type: web
+    name: himalayan-treks
+    runtime: node
+    plan: free
+    buildCommand: echo "nothing to build"
+    startCommand: node --disable-warning=ExperimentalWarning server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: TRUST_PROXY
+        value: 1
+      - key: SITE_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SUPABASE_URL
+        value: https://udxbzhcpgixpzqxkfoqu.supabase.co
+      - key: SUPABASE_SERVICE_KEY
+        sync: false

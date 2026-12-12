@@ -1,0 +1,20 @@
+{
+  "name": "himalayan-treks-backend",
+  "version": "1.0.0",
+  "description": "Inquiries, bookings and admin dashboard for the Himalayan Treks website",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js && node test-supabase-mock.js && TEST_SERVER_FILE=worker-shim.js node test-supabase-mock.js",
+    "deploy": "wrangler deploy",
+    "dev:cloudflare": "wrangler dev"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
