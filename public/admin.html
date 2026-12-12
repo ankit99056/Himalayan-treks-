@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Himalayan Treks admin</title>
+<style>
+:root{--bg:#f3f7fb;--surface:#fff;--ink:#12263f;--muted:#53657a;--line:#d5e0ea;--navy:#0f2a47;--orange:#d9561e}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1624;--surface:#132338;--ink:#e8f0f8;--muted:#9fb3c8;--line:#26405c;--navy:#e8f0f8}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:16px}h1{font-size:24px;color:var(--navy);margin:0}h2{font-size:18px;color:var(--navy);margin:18px 0 8px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+input,select,textarea,button{font:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:var(--surface);color:var(--ink)}
+button{cursor:pointer;font-weight:600}.pri{background:var(--orange);border-color:var(--orange);color:#fff}
+:focus-visible{outline:3px solid #3b9fd6;outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}.stats div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px}.stats b{display:block;font-size:24px;color:var(--orange)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.bar input{flex:1;min-width:160px}
+.row{display:grid;gap:6px}.top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.id{font-weight:700;color:var(--orange)}.muted{color:var(--muted);font-size:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:600px){.grid2{grid-template-columns:1fr}}
+a{color:var(--orange);font-weight:600}.err{color:#c0392b;font-weight:600;min-height:1.4em}.hist{font-size:13px;color:var(--muted);margin:6px 0 0;padding-left:18px}
+@media (max-width:600px){#treks input:not([type=checkbox]){width:100%;min-width:70px}.card{overflow-x:auto}}
+table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
+</style></head><body><div class="wrap">
+<div id="login" class="card" style="max-width:380px;margin:60px auto"><h1>Himalayan Treks admin</h1><p class="muted">Enter the admin password.</p>
+<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" style="width:100%;margin:6px 0 10px"><button class="pri" id="go" style="width:100%">Sign in</button><p class="err" id="lerr" role="alert"></p></div>
+<div id="app" hidden>
+<header><h1>Inquiries and bookings</h1><div><button id="csv">Download CSV</button> <button id="out">Sign out</button></div></header>
+<div class="stats" id="stats"></div>
+<div class="bar"><input id="q" type="search" placeholder="Search name, phone, email or booking ID" aria-label="Search"><select id="st" aria-label="Filter by status"><option value="">All statuses</option></select><button id="rf">Refresh</button></div>
+<p class="err" id="err" role="alert"></p>
+<div id="list"></div>
+<h2>Upcoming trips (shown on the website)</h2><div class="card"><table id="ups"></table><p class="muted">Change a date or name and press Save. The website updates by itself within about 2 minutes.</p></div>
+<h2>Trek prices and availability</h2><div class="card"><table id="treks"></table><p class="muted">Leave the price empty to show "Price on request".</p></div>
+</div></div>
+<script>
+var S=['New','Contacted','Confirmed','Paid','Completed','Cancelled'],tok=null;try{tok=sessionStorage.getItem('htk')}catch(e){}
+var $=function(i){return document.getElementById(i)};
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function api(path,o){o=o||{};o.headers=Object.assign({'Content-Type':'application/json'},tok?{Authorization:'Bearer '+tok}:{},o.headers||{});
+ return fetch(path,o).then(function(r){if(r.status===401&&tok){signout();throw new Error('Please sign in again.')}return r.text().then(function(t){var j=t?JSON.parse(t):{};if(!r.ok)throw new Error(j.error||'Something went wrong.');return j})})}
+function signout(){tok=null;try{sessionStorage.removeItem('htk')}catch(e){}$('app').hidden=true;$('login').hidden=false}
+function show(){$('login').hidden=true;$('app').hidden=false;load();loadTreks();loadUps()}
+$('go').onclick=function(){$('lerr').textContent='';api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('pw').value})}).then(function(j){tok=j.token;try{sessionStorage.setItem('htk',tok)}catch(e){}$('pw').value='';show()}).catch(function(e){$('lerr').textContent=e.message})};
+$('pw').onkeydown=function(e){if(e.key==='Enter')$('go').click()};$('out').onclick=signout;
+S.forEach(function(s){var o=el('option',0,s);o.value=s;$('st').appendChild(o)});
+function load(){$('err').textContent='';
+ api('/api/admin/stats').then(function(s){var b=$('stats');b.innerHTML='';[['Total',s.total],['Last 7 days',s.last7days]].concat(S.map(function(k){return [k,s.by_status[k]]})).forEach(function(x){var d=el('div');d.appendChild(el('b',0,x[1]));d.appendChild(el('span','muted',x[0]));b.appendChild(d)})}).catch(function(e){$('err').textContent=e.message});
+ api('/api/admin/inquiries?status='+encodeURIComponent($('st').value)+'&q='+encodeURIComponent($('q').value)).then(render).catch(function(e){$('err').textContent=e.message})}
+function render(rows){var L=$('list');L.innerHTML='';if(!rows.length){L.appendChild(el('p','muted','No inquiries found.'));return}
+ rows.forEach(function(r){var c=el('div','card row'),t=el('div','top');t.appendChild(el('span','id',r.id));t.appendChild(el('span','muted',new Date(r.created_at).toLocaleString('en-IN')));c.appendChild(t);
+  c.appendChild(el('div',0,r.name+' - '+r.trek_name+' - '+r.month));
+  var ct=el('div','muted');var a=el('a',0,r.phone);a.href='tel:+91'+r.phone;ct.appendChild(a);ct.appendChild(document.createTextNode(' | '));var w=el('a',0,'WhatsApp');w.href='https://wa.me/91'+r.phone;w.target='_blank';w.rel='noopener';ct.appendChild(w);
+  if(r.email){ct.appendChild(document.createTextNode(' | '));var m=el('a',0,r.email);m.href='mailto:'+r.email;ct.appendChild(m)}c.appendChild(ct);
+  if(r.message)c.appendChild(el('div',0,'Message: '+r.message));
+  if(r.start_date){var bd=el('div','muted');bd.appendChild(document.createTextNode('Start date: '+r.start_date+' | '+r.people+' traveller'+(r.people>1?'s':'')+(r.total_inr!=null?' | Total: Rs '+r.total_inr.toLocaleString('en-IN'):' | Price not set')));c.appendChild(bd);
+   var tl=el('ul','hist');r.travellers.forEach(function(t){tl.appendChild(el('li',0,t.name+', '+t.age+', '+t.gender+(t.id_type?', '+t.id_type+' '+t.id_no:'')+(t.city?', '+t.city:'')))});c.appendChild(tl);
+   c.appendChild(el('div','muted','Emergency contact: '+r.emergency_name+' '+r.emergency_phone+(r.medical?' | Medical notes: '+r.medical:'')));if(r.terms_at)c.appendChild(el('div','muted','Terms accepted '+new Date(r.terms_at).toLocaleString('en-IN')))}
+  var pm=el('div',0,'Payment: '+r.pay_status+(r.pay_amount!=null?' | Rs '+r.pay_amount.toLocaleString('en-IN')+' by '+r.pay_method+' | ref '+r.pay_ref:''));if(r.pay_status==='Submitted')pm.style.fontWeight='700';c.appendChild(pm);
+  var ps=el('select');ps.setAttribute('aria-label','Payment status of '+r.id);['Unpaid','Submitted','Verified','Rejected'].forEach(function(s2){var o=el('option',0,s2);o.value=s2;if(s2===r.pay_status)o.selected=true;ps.appendChild(o)});c.appendChild(ps);
+  var g=el('div','grid2'),sel=el('select');sel.setAttribute('aria-label','Status of '+r.id);S.forEach(function(s){var o=el('option',0,s);o.value=s;if(s===r.status)o.selected=true;sel.appendChild(o)});
+  var note=el('textarea');note.rows=2;note.placeholder='Private note (customers never see this)';note.value=r.admin_note;note.setAttribute('aria-label','Note for '+r.id);g.appendChild(sel);g.appendChild(note);c.appendChild(g);
+  var bt=el('div','top'),sv=el('button','pri','Save'),hs=el('button',0,'History'),dl=el('button',0,'Delete'),msg=el('span','muted');
+  var bb=el('div');bb.style.display='flex';bb.style.gap='8px';bb.appendChild(sv);bb.appendChild(hs);bb.appendChild(dl);bt.appendChild(bb);bt.appendChild(msg);c.appendChild(bt);var hist=el('ul','hist');hist.hidden=true;c.appendChild(hist);
+  sv.onclick=function(){if(ps.value==='Verified'&&r.pay_status!=='Verified'&&(sel.value==='New'||sel.value==='Contacted'))sel.value='Confirmed';msg.textContent='Saving...';api('/api/admin/inquiries/'+r.id,{method:'PATCH',body:JSON.stringify({status:sel.value,admin_note:note.value,pay_status:ps.value})}).then(function(){msg.textContent='Saved';load()}).catch(function(e){msg.textContent=e.message})};
+  hs.onclick=function(){if(!hist.hidden){hist.hidden=true;return}api('/api/admin/inquiries/'+r.id).then(function(j){hist.innerHTML='';j.events.forEach(function(e){hist.appendChild(el('li',0,new Date(e.at).toLocaleString('en-IN')+' - '+e.actor+': '+e.kind+(e.detail?' ('+e.detail+')':'')))});hist.hidden=false}).catch(function(e){msg.textContent=e.message})};
+  dl.onclick=function(){if(!confirm('Delete '+r.id+' for good?'))return;api('/api/admin/inquiries/'+r.id,{method:'DELETE'}).then(load).catch(function(e){msg.textContent=e.message})};
+  L.appendChild(c)})}
+function loadUps(){api('/api/admin/upcoming').then(function(rs){var T=$('ups');T.innerHTML='';var h=el('tr');['Trip','Start','End','Registration last date','Shown',''].forEach(function(x){h.appendChild(el('th',0,x))});T.appendChild(h);
+ rs.forEach(function(u){var r=el('tr'),ti=el('input');ti.value=u.title;ti.setAttribute('aria-label','Trip name');var f=[['start_date'],['end_date'],['reg_date']].map(function(n){var i=el('input');i.type='date';i.value=u[n[0]];i.setAttribute('aria-label',n[0]);return i});var a=el('input');a.type='checkbox';a.checked=!!u.shown;a.setAttribute('aria-label','Show on website');var s=el('button',0,'Save'),m=el('span','muted');
+  [ti].concat(f).concat([a]).forEach(function(x){var d=el('td');d.appendChild(x);r.appendChild(d)});var d=el('td');d.appendChild(s);d.appendChild(m);r.appendChild(d);
+  s.onclick=function(){api('/api/admin/upcoming/'+u.k,{method:'PUT',body:JSON.stringify({title:ti.value,start_date:f[0].value,end_date:f[1].value,reg_date:f[2].value,shown:a.checked})}).then(function(){m.textContent=' Saved'}).catch(function(e){m.textContent=' '+e.message})};T.appendChild(r)})}).catch(function(){})}
+function loadTreks(){api('/api/admin/treks').then(function(ts){var T=$('treks');T.innerHTML='';var h=el('tr');['Trek','Price (INR per person)','Shown on site',''].forEach(function(x){h.appendChild(el('th',0,x))});T.appendChild(h);
+ ts.forEach(function(t){var r=el('tr');r.appendChild(el('td',0,t.name));var p=el('input');p.type='number';p.min=0;p.value=t.price_inr==null?'':t.price_inr;p.setAttribute('aria-label','Price of '+t.name);var a=el('input');a.type='checkbox';a.checked=!!t.active;a.setAttribute('aria-label','Show '+t.name);var s=el('button',0,'Save'),m=el('span','muted');
+  [p,a].forEach(function(x){var d=el('td');d.appendChild(x);r.appendChild(d)});var d=el('td');d.appendChild(s);d.appendChild(m);r.appendChild(d);
+  s.onclick=function(){api('/api/admin/treks/'+t.id,{method:'PUT',body:JSON.stringify({price_inr:p.value===''?null:Number(p.value),active:a.checked})}).then(function(){m.textContent=' Saved'}).catch(function(e){m.textContent=' '+e.message})};T.appendChild(r)})}).catch(function(){})}
+$('csv').onclick=function(){fetch('/api/admin/export.csv',{headers:{Authorization:'Bearer '+tok}}).then(function(r){if(!r.ok)throw 0;return r.blob()}).then(function(b){var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='himalayan-treks-inquiries.csv';a.click()}).catch(function(){$('err').textContent='Could not download the file.'})};
+$('rf').onclick=load;$('st').onchange=load;var tm;$('q').oninput=function(){clearTimeout(tm);tm=setTimeout(load,300)};
+if(tok)show();
+</script></body></html>

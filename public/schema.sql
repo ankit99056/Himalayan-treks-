@@ -1,0 +1,44 @@
+create table if not exists public.treks (
+  id integer primary key, slug text unique not null, name text not null, state text not null,
+  altitude_ft integer, difficulty text, season text, days integer, nights integer, route text,
+  price_inr integer, active integer not null default 1
+);
+create table if not exists public.users (
+  id bigint generated always as identity primary key, name text not null, phone text unique not null,
+  email text not null default '', pass_salt text not null, pass_hash text not null, created_at text not null
+);
+create table if not exists public.sessions (
+  hash text primary key, user_id bigint not null references public.users(id) on delete cascade, expires bigint not null
+);
+create table if not exists public.inquiries (
+  id text primary key, name text not null, phone text not null, email text not null default '',
+  trek_id integer not null references public.treks(id), month text not null default 'Not sure yet',
+  message text not null default '', status text not null default 'New', admin_note text not null default '',
+  created_at text not null, updated_at text not null, user_id bigint references public.users(id) on delete set null,
+  start_date text, people integer, travellers text not null default '', emergency_name text not null default '',
+  emergency_phone text not null default '', medical text not null default '', terms_at text, terms_version text,
+  pay_status text not null default 'Unpaid', pay_method text not null default '', pay_ref text not null default '',
+  pay_amount integer, pay_at text
+);
+create table if not exists public.events (
+  id bigint generated always as identity primary key, inquiry_id text not null, actor text not null,
+  kind text not null, detail text not null default '', at text not null
+);
+create table if not exists public.upcoming (
+  k integer primary key, title text, tag text, intro text, start_date text, end_date text, reg_date text,
+  shown integer not null default 1
+);
+create index if not exists idx_inq_status on public.inquiries(status);
+create index if not exists idx_inq_created on public.inquiries(created_at);
+create index if not exists idx_inq_user on public.inquiries(user_id);
+create index if not exists idx_events_inq on public.events(inquiry_id);
+create index if not exists idx_sessions_user on public.sessions(user_id);
+-- Private tables: only the server (service role key) may read or write. No public policies.
+alter table public.treks enable row level security;
+alter table public.users enable row level security;
+alter table public.sessions enable row level security;
+alter table public.inquiries enable row level security;
+alter table public.events enable row level security;
+alter table public.upcoming enable row level security;
+revoke all on all tables in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
