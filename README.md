@@ -179,3 +179,4 @@ The start-up line then says `database: supabase`. Without these two settings the
 ## Google Drive copy of your bookings
 
 Every booking, payment, cancellation and change is also written to a Google Sheet in your Google Drive. Follow `google-drive/README.txt` (5 minutes, no code to write). Supabase stays the main database.
+
