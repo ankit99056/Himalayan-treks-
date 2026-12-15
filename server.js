@@ -30,8 +30,9 @@ const DEFAULT_BANK = 'Account name: Ankit Kumar\nBank: State Bank of India, Pali
 const UPI_ID = (process.env.UPI_ID ?? '9905617225@ptsbi').trim(), UPI_NAME = (process.env.UPI_NAME || 'Ankit Kumar').trim(), BANK_DETAILS = (process.env.BANK_DETAILS ?? DEFAULT_BANK).trim();
 const ADVANCE_PERCENT = Math.min(100, Math.max(1, Number(process.env.ADVANCE_PERCENT) || 25)); // suggested advance; your team confirms the final amount
 const TERMS_VERSION = 'v2-2026-12';
-let ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-if (!ADMIN_PASSWORD) {
+let ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim(); // spaces or a new line pasted by mistake are ignored
+const ADMIN_PW_MISSING = IN_WORKER && !ADMIN_PASSWORD; // on Cloudflare a temporary password would differ on every server, so login is refused until you set one
+if (!ADMIN_PASSWORD && !IN_WORKER) {
   ADMIN_PASSWORD = crypto.randomBytes(9).toString('base64url');
   console.log('\nADMIN_PASSWORD is not set. Using a temporary password for this run:\n  ' + ADMIN_PASSWORD + '\nSet ADMIN_PASSWORD in your environment to choose your own.\n');
 }
@@ -302,7 +303,7 @@ async function handle(req, res) {
   if (m === 'GET' && p === '/favicon.ico') return send(res, 204, '');
   if (m === 'GET' && APP_FILES[p]) { const f = APP_FILES[p]; return send(res, 200, f.data, f.type, { 'Cache-Control': f.cache }); }
   if (m === 'GET' && p === '/healthz') return send(res, 200, { ok: true });
-  if (m === 'GET' && p === '/admin') return send(res, 200, IN_WORKER ? String(globalThis.__ADMIN_HTML || '') : fs.readFileSync(path.join(__dirname, 'public', 'admin.html')), 'text/html; charset=utf-8', { 'X-Robots-Tag': 'noindex, nofollow' });
+  if (m === 'GET' && p === '/admin') return send(res, 200, IN_WORKER ? (globalThis.__ADMIN_HTML || '<!doctype html><meta charset="utf-8"><title>Admin</title><p style="font:16px system-ui;padding:24px">The admin page file is missing. Upload <b>public/admin.html</b> to your GitHub repository and deploy again.') : fs.readFileSync(path.join(__dirname, 'public', 'admin.html')), 'text/html; charset=utf-8', { 'X-Robots-Tag': 'noindex, nofollow' });
 
   // ----- customer accounts -----
   if (m === 'POST' && p === '/api/auth/register') {
@@ -426,8 +427,9 @@ async function handle(req, res) {
   // ----- admin -----
   if (m === 'POST' && p === '/api/admin/login') {
     if (limited('login|' + ip, 10, 600000)) return fail(res, 429, 'Too many attempts. Please wait and try again.');
+    if (ADMIN_PW_MISSING) return fail(res, 503, 'The admin password is not set. In Cloudflare open your Worker, Settings, Variables and Secrets, add a secret named ADMIN_PASSWORD, then Deploy.');
     const b = await readJson(req);
-    if (!sameText(crypto.createHash('sha256').update(String(b.password || '')).digest('hex'), crypto.createHash('sha256').update(ADMIN_PASSWORD).digest('hex'))) return fail(res, 401, 'Wrong password.');
+    if (!sameText(crypto.createHash('sha256').update(String(b.password || '').trim()).digest('hex'), crypto.createHash('sha256').update(ADMIN_PASSWORD).digest('hex'))) return fail(res, 401, 'Wrong password.');
     return send(res, 200, { token: makeToken() });
   }
   if (p.startsWith('/api/admin/')) {

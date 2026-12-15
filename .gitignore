@@ -1,0 +1,10 @@
+# Never put secrets or live data on GitHub
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-wal
+*.db-shm
+node_modules/
+.DS_Store
