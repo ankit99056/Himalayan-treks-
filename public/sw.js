@@ -1,6 +1,6 @@
 /* Himalayan Treks service worker: lets the app open fast and show the last page when offline.
    It never stores bookings, accounts, prices or the admin page. */
-const CACHE = 'ht-shell-v2';
+const CACHE = 'ht-shell-v3';
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/icons/icon-192.png'])).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
