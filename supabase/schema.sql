@@ -33,6 +33,20 @@ create index if not exists idx_inq_created on public.inquiries(created_at);
 create index if not exists idx_inq_user on public.inquiries(user_id);
 create index if not exists idx_events_inq on public.events(inquiry_id);
 create index if not exists idx_sessions_user on public.sessions(user_id);
+create table if not exists public.reviews (
+  id bigint generated always as identity primary key,
+  user_id bigint not null,
+  name text not null,
+  trek text not null,
+  rating integer not null check (rating between 1 and 5),
+  title text not null default '',
+  body text not null,
+  status text not null default 'pending',
+  reply text not null default '',
+  created_at text not null
+);
+create index if not exists idx_reviews_status on public.reviews(status);
+create unique index if not exists uq_reviews_user_trek on public.reviews(user_id, trek);
 -- Private tables: only the server (service role key) may read or write. No public policies.
 alter table public.treks enable row level security;
 alter table public.users enable row level security;
@@ -40,5 +54,6 @@ alter table public.sessions enable row level security;
 alter table public.inquiries enable row level security;
 alter table public.events enable row level security;
 alter table public.upcoming enable row level security;
+alter table public.reviews enable row level security;
 revoke all on all tables in schema public from anon, authenticated;
 revoke all on all sequences in schema public from anon, authenticated;

@@ -29,6 +29,8 @@ CREATE INDEX IF NOT EXISTS idx_inq_status ON inquiries(status);
 CREATE INDEX IF NOT EXISTS idx_inq_created ON inquiries(created_at);
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, inquiry_id TEXT NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_events_inq ON events(inquiry_id);
+CREATE TABLE IF NOT EXISTS reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, trek TEXT NOT NULL, rating INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', reply TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, UNIQUE(user_id, trek));
+CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status);
 CREATE TABLE IF NOT EXISTS upcoming (k INTEGER PRIMARY KEY, title TEXT, tag TEXT, intro TEXT, start_date TEXT, end_date TEXT, reg_date TEXT, shown INTEGER NOT NULL DEFAULT 1);
 `);
   for (const col of ['user_id INTEGER', 'start_date TEXT', 'people INTEGER', "travellers TEXT NOT NULL DEFAULT ''", "emergency_name TEXT NOT NULL DEFAULT ''", "emergency_phone TEXT NOT NULL DEFAULT ''", "medical TEXT NOT NULL DEFAULT ''", 'terms_at TEXT', 'terms_version TEXT', "pay_status TEXT NOT NULL DEFAULT 'Unpaid'", "pay_method TEXT NOT NULL DEFAULT ''", "pay_ref TEXT NOT NULL DEFAULT ''", 'pay_amount INTEGER', 'pay_at TEXT']) {

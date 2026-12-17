@@ -99,11 +99,29 @@ const j = async (m, p, body, tok) => { const r = await fetch(B + p, { method: m,
   r = await j('GET', '/api/config/payment'); assert.equal(r.s, 200); assert.equal(r.d.upi_id, 'test@upi'); assert.equal(r.d.advance_percent, 25);
   x = await fetch(B + '/api/admin/export.csv', { headers: { Authorization: 'Bearer ' + tok } }); xt = await x.text(); assert.ok(xt.includes('Payment status') && xt.includes('UTR123456789'));
   let limited = false; for (let i = 0; i < 60; i++) { r = await j('POST', '/api/inquiries', { name: 'Rate Test', phone: '9111111111', trek: 1 }); if (r.s === 429) limited = true } assert.ok(limited);
-  r = await j('GET', '/api/upcoming'); assert.equal(r.s, 200); assert.equal(r.d[0].reg_date, '2026-12-15');
+  r = await j('GET', '/api/upcoming'); assert.equal(r.s, 200); assert.equal(r.d[0].reg_date, '2026-12-25');
   r = await j('PUT', '/api/admin/upcoming/11', { reg_date: '2026-12-20' }); assert.equal(r.s, 401);
   r = await j('PUT', '/api/admin/upcoming/11', { reg_date: '2027-02-01' }, tok); assert.equal(r.s, 400);
   r = await j('PUT', '/api/admin/upcoming/11', { reg_date: '2026-12-18' }, tok); assert.equal(r.s, 200);
   r = await j('GET', '/api/upcoming'); assert.equal(r.d[0].reg_date, '2026-12-18');
+  // ----- reviews -----
+  r = await jc('POST', '/api/auth/register', { name: 'Asha Rao', phone: '9822222222', email: 'asha2@x.co', password: 'longenough1' }); assert.equal(r.s, 201); const rck = r.ck;
+  r = await j('GET', '/api/reviews'); assert.equal(r.s, 200); assert.equal(r.d.count, 0); assert.equal(r.d.reviews.length, 0);
+  r = await j('POST', '/api/reviews', { trek: 'Kedarkantha', rating: 5, body: 'A wonderful trek with a great team.' }); assert.equal(r.s, 401);
+  r = await jc('POST', '/api/reviews', { trek: 'Kedarkantha', rating: 9, body: 'A wonderful trek with a great team.' }, rck); assert.equal(r.s, 400);
+  r = await jc('POST', '/api/reviews', { trek: 'Nowhere', rating: 5, body: 'A wonderful trek with a great team.' }, rck); assert.equal(r.s, 400);
+  r = await jc('POST', '/api/reviews', { trek: 'Kedarkantha', rating: 5, body: 'Too short' }, rck); assert.equal(r.s, 400);
+  r = await jc('POST', '/api/reviews', { trek: 'Kedarkantha', rating: 5, title: 'Magical', body: 'A wonderful trek with a great team. <b>Loved</b> it.' }, rck); assert.equal(r.s, 200); assert.equal(r.d.status, 'pending');
+  r = await jc('POST', '/api/reviews', { trek: 'Kedarkantha', rating: 4, body: 'Trying to review the same trek twice.' }, rck); assert.equal(r.s, 409);
+  r = await j('GET', '/api/reviews'); assert.equal(r.d.count, 0); // not shown until approved
+  r = await jc('GET', '/api/reviews', null, rck); assert.equal(r.d.mine.length, 1); assert.equal(r.d.mine[0].status, 'pending'); assert.equal(r.d.loggedIn, true);
+  r = await j('GET', '/api/admin/reviews'); assert.equal(r.s, 401);
+  r = await j('GET', '/api/admin/reviews', null, tok); assert.equal(r.s, 200); assert.equal(r.d.length, 1); const rvId = r.d[0].id;
+  r = await j('PUT', '/api/admin/reviews/' + rvId, { status: 'bogus' }, tok); assert.equal(r.s, 400);
+  r = await j('PUT', '/api/admin/reviews/' + rvId, { status: 'approved', reply: 'Thank you Asha!' }, tok); assert.equal(r.s, 200);
+  r = await j('GET', '/api/reviews'); assert.equal(r.d.count, 1); assert.equal(r.d.avg, 5); assert.equal(r.d.reviews[0].name, 'Asha R.'); assert.equal(r.d.reviews[0].reply, 'Thank you Asha!'); assert.ok(!JSON.stringify(r.d).includes('9812345678'));
+  r = await j('PUT', '/api/admin/reviews/' + rvId, { status: 'hidden' }, tok); r = await j('GET', '/api/reviews'); assert.equal(r.d.count, 0);
+  r = await j('DELETE', '/api/admin/reviews/' + rvId, null, tok); assert.equal(r.s, 200); r = await j('GET', '/api/admin/reviews', null, tok); assert.equal(r.d.length, 0);
   await new Promise(r => setTimeout(r, 600));
   assert.ok(hook.length >= 2, 'Google Sheet webhook was called'); assert.equal(hook[0].secret, 's3'); assert.match(hook[0].booking.id, /^HT\d{6}$/); assert.ok(hook.some(h => h.event === 'admin update' && h.booking.status === 'Confirmed'));
   console.log('All backend checks passed.');

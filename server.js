@@ -94,7 +94,9 @@ for (const [url, file, type, cache] of [
 const NOT_FOUND_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Page not found – Himalayan Treks</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f2a47;color:#fff;font:18px/1.6 system-ui,sans-serif;text-align:center;padding:20px}a{color:#fff;background:#d9561e;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;margin-top:14px}</style></head><body><div><h1>This page could not be found</h1><p>The trail you are looking for does not exist.</p><a href="/">Back to Himalayan Treks</a></div></body></html>';
 
 const UPCOMING_SEED = [{ k: 11, title: 'Manali Strangers Trip in New Year 2027', tag: 'Travel with Strangers... Return with Friends',
-  intro: 'Start the New Year with strangers, mountains, friendship and unforgettable memories!', start_date: '2026-12-29', end_date: '2027-01-02', reg_date: '2026-12-15', shown: 1 }];
+  intro: 'Start the New Year with strangers, mountains, friendship and unforgettable memories!', start_date: '2027-01-09', end_date: '2027-01-13', reg_date: '2026-12-25', shown: 1 }];
+const REVIEW_EXTRA = ['Banaras tour', 'Himalayan Treks (overall)'];
+const shortName = n => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? w[0] + ' ' + w[w.length - 1][0].toUpperCase() + '.' : (w[0] || 'Traveller'); };
 const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
 function send(res, code, body, type, extra) {
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
@@ -357,6 +359,30 @@ async function handle(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     return send(res, 200, await store.select('upcoming', { cols: ['k', 'title', 'tag', 'intro', 'start_date', 'end_date', 'reg_date', 'shown'], order: ['start_date', 'asc'] }));
   }
+  // ----- reviews (customers write, the team approves, everyone reads) -----
+  if (m === 'GET' && p === '/api/reviews') {
+    res.setHeader('Cache-Control', 'no-store');
+    const rows = await store.select('reviews', { where: { status: 'approved' }, order: ['created_at', 'desc'], limit: 500 });
+    const dist = [0, 0, 0, 0, 0]; rows.forEach(r => { if (r.rating >= 1 && r.rating <= 5) dist[r.rating - 1]++; });
+    const total = dist.reduce((a, b) => a + b, 0), avg = total ? dist.reduce((a, c, i) => a + c * (i + 1), 0) / total : 0;
+    const u = await currentUser(req);
+    const mine = u ? (await store.select('reviews', { where: { user_id: u.id }, order: ['created_at', 'desc'] })).map(r => ({ id: r.id, trek: r.trek, rating: r.rating, title: r.title, body: r.body, status: r.status, created_at: r.created_at })) : [];
+    return send(res, 200, { count: total, avg: Math.round(avg * 10) / 10, dist, loggedIn: !!u, mine,
+      reviews: rows.map(r => ({ id: r.id, name: shortName(r.name), trek: r.trek, rating: r.rating, title: r.title, body: r.body, reply: r.reply || '', created_at: r.created_at })) });
+  }
+  if (m === 'POST' && p === '/api/reviews') {
+    const u = await currentUser(req); if (!u) return fail(res, 401, 'Please log in to write a review.');
+    if (limited('rev|' + u.id, 6, 3600000) || limited('revip|' + ip, 20, 3600000)) return fail(res, 429, 'Too many reviews. Please try again later.');
+    const b = await readJson(req);
+    const rating = Number(b.rating), trek = clean(b.trek, 80), title = clean(b.title, 80), body = clean(b.body, 1000);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) return fail(res, 400, 'Please choose 1 to 5 stars.');
+    const names = (await store.select('treks', { cols: ['name'] })).map(x => x.name).concat(REVIEW_EXTRA);
+    if (!names.includes(trek)) return fail(res, 400, 'Please choose a trek or tour from the list.');
+    if (body.length < 20) return fail(res, 400, 'Please write at least 20 characters about your experience.');
+    if (await first('reviews', { user_id: u.id, trek })) return fail(res, 409, 'You have already reviewed this one. Thank you!');
+    await store.insert('reviews', { user_id: u.id, name: clean(u.name, 60), trek, rating, title, body, status: 'pending', reply: '', created_at: now() });
+    return send(res, 200, { ok: true, status: 'pending' });
+  }
   if (m === 'GET' && p === '/api/treks') {
     return send(res, 200, await store.select('treks', { cols: ['id', 'slug', 'name', 'state', 'altitude_ft', 'difficulty', 'season', 'days', 'nights', 'route', 'price_inr'], where: { active: 1 }, order: ['id', 'asc'] }));
   }
@@ -507,6 +533,18 @@ async function handle(req, res) {
       const active = b.active === undefined ? t.active : (b.active ? 1 : 0);
       await store.update('treks', { id }, { price_inr: price, active });
       return send(res, 200, await first('treks', { id }));
+    }
+    if (m === 'GET' && p === '/api/admin/reviews') return send(res, 200, await store.select('reviews', { order: ['created_at', 'desc'], limit: 1000 }));
+    if ((m === 'PUT' || m === 'DELETE') && (g = /^\/api\/admin\/reviews\/(\d+)$/.exec(p))) {
+      const id = Number(g[1]), r = await first('reviews', { id });
+      if (!r) return fail(res, 404, 'Not found.');
+      if (m === 'DELETE') { await store.remove('reviews', { id }); return send(res, 200, { deleted: true }); }
+      const b = await readJson(req);
+      const status = b.status === undefined ? r.status : String(b.status);
+      if (!['pending', 'approved', 'hidden'].includes(status)) return fail(res, 400, 'Bad status.');
+      const reply = b.reply === undefined ? r.reply : clean(b.reply, 500);
+      await store.update('reviews', { id }, { status, reply });
+      return send(res, 200, await first('reviews', { id }));
     }
     if (m === 'GET' && p === '/api/admin/upcoming') return send(res, 200, await store.select('upcoming', { order: ['start_date', 'asc'] }));
     if (m === 'PUT' && (g = /^\/api\/admin\/upcoming\/(\d+)$/.exec(p))) {

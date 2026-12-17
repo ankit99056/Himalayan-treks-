@@ -4,12 +4,12 @@
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const KEY = 'test-service-key';
-const PK = { treks: 'id', upcoming: 'k', sessions: 'hash', inquiries: 'id', users: 'id', events: 'id' };
-const AUTO = { users: 1, events: 1 };
+const PK = { treks: 'id', upcoming: 'k', sessions: 'hash', inquiries: 'id', users: 'id', events: 'id', reviews: 'id' };
+const AUTO = { users: 1, events: 1, reviews: 1 };
 const DEF = { inquiries: { email: '', month: 'Not sure yet', message: '', status: 'New', admin_note: '', travellers: '', emergency_name: '', emergency_phone: '', medical: '', pay_status: 'Unpaid', pay_method: '', pay_ref: '' }, users: { email: '' }, events: { detail: '' }, treks: { active: 1 }, upcoming: { shown: 1 } };
 const NOT_NULL = { inquiries: ['id', 'name', 'phone', 'trek_id', 'created_at', 'updated_at'], users: ['name', 'phone', 'pass_salt', 'pass_hash', 'created_at'], sessions: ['hash', 'user_id', 'expires'], events: ['inquiry_id', 'actor', 'kind', 'at'], treks: ['id', 'slug', 'name', 'state'] };
-const data = { treks: [], users: [], sessions: [], inquiries: [], events: [], upcoming: [] };
-const seq = { users: 0, events: 0 };
+const data = { treks: [], users: [], sessions: [], inquiries: [], events: [], upcoming: [], reviews: [] };
+const seq = { users: 0, events: 0, reviews: 0 };
 const cmp = (a, b) => { const n = Number(b); return (typeof a === 'number' && !isNaN(n)) ? [a, n] : [String(a), String(b)]; };
 function test(row, col, expr) {
   const v = row[col]; const i = expr.indexOf('.'), op = expr.slice(0, i), val = expr.slice(i + 1);
