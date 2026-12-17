@@ -20,7 +20,7 @@ a{color:var(--orange);font-weight:600}.err{color:#c0392b;font-weight:600;min-hei
 table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
 </style></head><body><div class="wrap">
 <div id="login" class="card" style="max-width:380px;margin:60px auto"><h1>Himalayan Treks admin</h1><p class="muted">Enter the admin password.</p>
-<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" style="width:100%;margin:6px 0 10px"><button class="pri" id="go" style="width:100%">Sign in</button><p class="err" id="lerr" role="alert"></p></div>
+<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" style="width:100%;margin:6px 0 10px"><button class="pri" id="go" style="width:100%">Sign in</button><p class="err" id="lerr" role="alert"></p><p class="muted" id="hz"></p></div>
 <div id="app" hidden>
 <header><h1>Inquiries and bookings</h1><div><button id="csv">Download CSV</button> <button id="out">Sign out</button></div></header>
 <div class="stats" id="stats"></div>
@@ -28,6 +28,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px so
 <p class="err" id="err" role="alert"></p>
 <div id="list"></div>
 <h2>Upcoming trips (shown on the website)</h2><div class="card"><table id="ups"></table><p class="muted">Change a date or name and press Save. The website updates by itself within about 2 minutes.</p></div>
+<h2>Customer reviews (a review shows on the website only after you approve it)</h2><div id="rvs"></div>
 <h2>Trek prices and availability</h2><div class="card"><table id="treks"></table><p class="muted">Leave the price empty to show "Price on request".</p></div>
 </div></div>
 <script>
@@ -35,10 +36,11 @@ var S=['New','Contacted','Confirmed','Paid','Completed','Cancelled'],tok=null;tr
 var $=function(i){return document.getElementById(i)};
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 function api(path,o){o=o||{};o.headers=Object.assign({'Content-Type':'application/json'},tok?{Authorization:'Bearer '+tok}:{},o.headers||{});
- return fetch(path,o).then(function(r){if(r.status===401&&tok){signout();throw new Error('Please sign in again.')}return r.text().then(function(t){var j=t?JSON.parse(t):{};if(!r.ok)throw new Error(j.error||'Something went wrong.');return j})})}
+ return fetch(path,o).then(function(r){if(r.status===401&&tok){signout();throw new Error('Please sign in again.')}return r.text().then(function(t){var j;try{j=t?JSON.parse(t):{}}catch(x){throw new Error('The website backend is not running at this address. Open this page from the address where the full app is hosted (see CLOUDFLARE.md).')}if(!r.ok)throw new Error(j.error||'Something went wrong.');return j})})}
 function signout(){tok=null;try{sessionStorage.removeItem('htk')}catch(e){}$('app').hidden=true;$('login').hidden=false}
-function show(){$('login').hidden=true;$('app').hidden=false;load();loadTreks();loadUps()}
+function show(){$('login').hidden=true;$('app').hidden=false;load();loadTreks();loadUps();loadRv()}
 $('go').onclick=function(){$('lerr').textContent='';api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('pw').value})}).then(function(j){tok=j.token;try{sessionStorage.setItem('htk',tok)}catch(e){}$('pw').value='';show()}).catch(function(e){$('lerr').textContent=e.message})};
+fetch('/healthz').then(function(r){return r.json()}).then(function(j){$('hz').textContent=j&&j.ok?'Backend: connected':''}).catch(function(){$('hz').textContent='Backend not reachable here. The admin page only works where the full app (backend) is running.'});
 $('pw').onkeydown=function(e){if(e.key==='Enter')$('go').click()};$('out').onclick=signout;
 S.forEach(function(s){var o=el('option',0,s);o.value=s;$('st').appendChild(o)});
 function load(){$('err').textContent='';
@@ -67,6 +69,15 @@ function loadUps(){api('/api/admin/upcoming').then(function(rs){var T=$('ups');T
  rs.forEach(function(u){var r=el('tr'),ti=el('input');ti.value=u.title;ti.setAttribute('aria-label','Trip name');var f=[['start_date'],['end_date'],['reg_date']].map(function(n){var i=el('input');i.type='date';i.value=u[n[0]];i.setAttribute('aria-label',n[0]);return i});var a=el('input');a.type='checkbox';a.checked=!!u.shown;a.setAttribute('aria-label','Show on website');var s=el('button',0,'Save'),m=el('span','muted');
   [ti].concat(f).concat([a]).forEach(function(x){var d=el('td');d.appendChild(x);r.appendChild(d)});var d=el('td');d.appendChild(s);d.appendChild(m);r.appendChild(d);
   s.onclick=function(){api('/api/admin/upcoming/'+u.k,{method:'PUT',body:JSON.stringify({title:ti.value,start_date:f[0].value,end_date:f[1].value,reg_date:f[2].value,shown:a.checked})}).then(function(){m.textContent=' Saved'}).catch(function(e){m.textContent=' '+e.message})};T.appendChild(r)})}).catch(function(){})}
+function loadRv(){api('/api/admin/reviews').then(function(rs){var B=$('rvs');B.innerHTML='';if(!rs.length){B.appendChild(el('p','muted','No reviews yet.'));return}
+ rs.forEach(function(r){var c=el('div','card row'),t=el('div','top');t.appendChild(el('span','id',r.name+' - '+r.trek+' - '+'\u2605'.repeat(r.rating)+'\u2606'.repeat(5-r.rating)));t.appendChild(el('span','muted',new Date(r.created_at).toLocaleString('en-IN')));c.appendChild(t);
+  if(r.title){var tt=el('b',0,r.title);c.appendChild(tt)}c.appendChild(el('div',0,r.body));
+  var g=el('div','grid2'),sel=el('select');sel.setAttribute('aria-label','Review status');[['pending','Waiting for approval'],['approved','Approved (shown)'],['hidden','Hidden']].forEach(function(x){var o=el('option',0,x[1]);o.value=x[0];if(x[0]===r.status)o.selected=true;sel.appendChild(o)});
+  var rp=el('textarea');rp.rows=2;rp.maxLength=500;rp.placeholder='Your public reply (optional)';rp.value=r.reply||'';rp.setAttribute('aria-label','Reply to review');g.appendChild(sel);g.appendChild(rp);c.appendChild(g);
+  var bt=el('div','top'),bb=el('div'),sv=el('button','pri','Save'),dl=el('button',0,'Delete'),msg=el('span','muted');bb.style.display='flex';bb.style.gap='8px';bb.appendChild(sv);bb.appendChild(dl);bt.appendChild(bb);bt.appendChild(msg);c.appendChild(bt);
+  sv.onclick=function(){msg.textContent='Saving...';api('/api/admin/reviews/'+r.id,{method:'PUT',body:JSON.stringify({status:sel.value,reply:rp.value})}).then(function(){msg.textContent='Saved'}).catch(function(e){msg.textContent=e.message})};
+  dl.onclick=function(){if(!confirm('Delete this review for good?'))return;api('/api/admin/reviews/'+r.id,{method:'DELETE'}).then(loadRv).catch(function(e){msg.textContent=e.message})};
+  B.appendChild(c)})}).catch(function(e){$('rvs').textContent=e.message})}
 function loadTreks(){api('/api/admin/treks').then(function(ts){var T=$('treks');T.innerHTML='';var h=el('tr');['Trek','Price (INR per person)','Shown on site',''].forEach(function(x){h.appendChild(el('th',0,x))});T.appendChild(h);
  ts.forEach(function(t){var r=el('tr');r.appendChild(el('td',0,t.name));var p=el('input');p.type='number';p.min=0;p.value=t.price_inr==null?'':t.price_inr;p.setAttribute('aria-label','Price of '+t.name);var a=el('input');a.type='checkbox';a.checked=!!t.active;a.setAttribute('aria-label','Show '+t.name);var s=el('button',0,'Save'),m=el('span','muted');
   [p,a].forEach(function(x){var d=el('td');d.appendChild(x);r.appendChild(d)});var d=el('td');d.appendChild(s);d.appendChild(m);r.appendChild(d);

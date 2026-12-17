@@ -180,3 +180,6 @@ The start-up line then says `database: supabase`. Without these two settings the
 
 Every booking, payment, cancellation and change is also written to a Google Sheet in your Google Drive. Follow `google-drive/README.txt` (5 minutes, no code to write). Supabase stays the main database.
 
+## Rating and Review
+
+Customers who are logged in can write a review on the website (menu: Rating and Review). A new review is saved as "pending" and shows on the website only after you approve it in the admin page (section "Customer reviews"). You can also add a public reply, hide a review or delete it. Supabase users: run the `reviews` part of `supabase/schema.sql` once (already done for the "Himalayan treks" project).

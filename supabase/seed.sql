@@ -15,4 +15,4 @@ insert into public.treks (id,slug,name,state,altitude_ft,difficulty,season,days,
 (14,'har-ki-dun','Har Ki Dun','Uttarakhand',11700,'Easy to moderate','Apr to Jun, Sep to Nov',7,6,'Dehradun to Dehradun',null,1),
 (15,'chadar','Chadar','Ladakh',11150,'Difficult','Jan to Feb',9,8,'Leh to Leh',null,1)
 on conflict (id) do nothing;
-insert into public.upcoming (k,title,tag,intro,start_date,end_date,reg_date,shown) values (11,'Manali Strangers Trip in New Year 2027','Travel with Strangers... Return with Friends','Start the New Year with strangers, mountains, friendship and unforgettable memories!','2026-12-29','2027-01-02','2026-12-15',1) on conflict (k) do nothing;
+insert into public.upcoming (k,title,tag,intro,start_date,end_date,reg_date,shown) values (11,'Manali Strangers Trip in New Year 2027','Travel with Strangers... Return with Friends','Start the New Year with strangers, mountains, friendship and unforgettable memories!','2027-01-09','2027-01-13','2026-12-25',1) on conflict (k) do nothing;
