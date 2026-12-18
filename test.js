@@ -5,7 +5,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ht-')), PORT = 18000 + Math.floor(Math.random() * 1000), B = 'http://127.0.0.1:' + PORT;
 const HP = 19000 + Math.floor(Math.random() * 900), hook = [];
 const hookSrv = require('node:http').createServer((q, r) => { let b = ''; q.on('data', c => b += c); q.on('end', () => { try { hook.push(JSON.parse(b)) } catch {} r.end('ok') }) }).listen(HP, '127.0.0.1');
-const srv = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(__dirname, process.env.TEST_SERVER_FILE || 'server.js')], { env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_PASSWORD: 'test-pass', TRUST_PROXY: '', UPI_ID: 'test@upi', RATE_NEW_PER_10MIN: '40', SITE_URL: 'https://www.example.in/', SHEET_WEBHOOK_URL: 'http://127.0.0.1:' + HP, SHEET_WEBHOOK_SECRET: 's3' }, stdio: 'pipe' });
+const srv = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(__dirname, process.env.TEST_SERVER_FILE || 'server.js')], { env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_PASSWORD: 'test-pass', TRUST_PROXY: '', UPI_ID: 'test@upi', RATE_NEW_PER_10MIN: '40', OTP_TEST_ECHO: '1', OTP_COOLDOWN_MS: '1000', SITE_URL: 'https://www.example.in/', SHEET_WEBHOOK_URL: 'http://127.0.0.1:' + HP, SHEET_WEBHOOK_SECRET: 's3' }, stdio: 'pipe' });
 const j = async (m, p, body, tok) => { const r = await fetch(B + p, { method: m, headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: body ? JSON.stringify(body) : undefined }); const t = await r.text(); let d = t; try { d = JSON.parse(t) } catch {} return { s: r.status, d } };
 (async () => {
   for (let i = 0; i < 50; i++) { try { if ((await fetch(B + '/healthz')).ok) break } catch {} await new Promise(r => setTimeout(r, 100)) }
@@ -38,18 +38,22 @@ const j = async (m, p, body, tok) => { const r = await fetch(B + p, { method: m,
   r = await j('GET', '/api/admin/inquiries', null, tok); assert.equal(r.d.length, 2);
   // ----- customer accounts -----
   const jc = async (m, p, body, ck) => { const r = await fetch(B + p, { method: m, headers: { 'Content-Type': 'application/json', ...(ck ? { Cookie: ck } : {}) }, body: body ? JSON.stringify(body) : undefined }); const sc = r.headers.get('set-cookie') || ''; return { s: r.status, d: await r.json(), ck: sc.split(';')[0], sc } };
-  r = await jc('POST', '/api/auth/register', { name: 'Asha Rao', phone: '9812345678', password: 'short' }); assert.equal(r.s, 400);
-  r = await jc('POST', '/api/auth/register', { name: 'Asha Rao', phone: '9812345678', email: 'asha@x.co', password: 'longenough1' }); assert.equal(r.s, 201); assert.ok(/HttpOnly/.test(r.sc) && /SameSite=Lax/.test(r.sc)); let ck = r.ck; assert.ok(ck.startsWith('ht_sid='));
+  // OTP helpers (the test server returns the code as dev_code)
+  const signup = async (f, channel = 'phone', code) => { let a = await jc('POST', '/api/auth/signup/start', { ...f, channel }); if (a.s !== 200) return a; return jc('POST', '/api/auth/signup/verify', { ...f, channel, code: code || a.d.dev_code }); };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const loginOtp = async (id, password, channel = 'phone') => { await sleep(1100); let a = await jc('POST', '/api/auth/login/start', { id, password }); if (a.s !== 200) return a; const t = a.d.ticket; a = await jc('POST', '/api/auth/login/send', { ticket: t, channel }); if (a.s !== 200) return a; return jc('POST', '/api/auth/login/verify', { ticket: t, channel, code: a.d.dev_code }); };
+  r = await jc('POST', '/api/auth/signup/start', { name: 'Asha Rao', phone: '9812345678', password: 'short', channel: 'phone' }); assert.equal(r.s, 400);
+  r = await signup({ name: 'Asha Rao', phone: '9812345678', email: 'asha@x.co', password: 'longenough1' }); assert.equal(r.s, 201); assert.ok(/HttpOnly/.test(r.sc) && /SameSite=Lax/.test(r.sc)); let ck = r.ck; assert.ok(ck.startsWith('ht_sid='));
   assert.ok(!JSON.stringify(r.d).includes('pass'));
-  r = await jc('POST', '/api/auth/register', { name: 'Dup', phone: '+91 98123 45678', password: 'longenough1' }); assert.equal(r.s, 409);
+  r = await jc('POST', '/api/auth/signup/start', { name: 'Dup', phone: '+91 98123 45678', password: 'longenough1', channel: 'phone' }); assert.equal(r.s, 409);
   r = await jc('GET', '/api/auth/me', null, ck); assert.equal(r.d.user.name, 'Asha Rao');
   r = await jc('GET', '/api/auth/me'); assert.equal(r.d.user, null);
   r = await jc('GET', '/api/my/bookings'); assert.equal(r.s, 401);
   r = await jc('POST', '/api/inquiries', { name: 'Asha Rao', phone: '9812345678', trek: 5, month: 'May' }, ck); assert.equal(r.s, 201); const myId = r.d.id;
   r = await jc('POST', '/api/inquiries', { name: 'Guest', phone: '9000000001', trek: 2 }); assert.equal(r.s, 201);
   r = await jc('GET', '/api/my/bookings', null, ck); assert.equal(r.d.length, 1); assert.equal(r.d[0].id, myId);
-  r = await jc('POST', '/api/auth/login', { phone: '9812345678', password: 'wrong-pass' }); assert.equal(r.s, 401);
-  r = await jc('POST', '/api/auth/login', { phone: '9812345678', password: 'longenough1' }); assert.equal(r.s, 200); const ck2 = r.ck;
+  r = await jc('POST', '/api/auth/login/start', { id: '9812345678', password: 'wrong-pass' }); assert.equal(r.s, 401);
+  r = await loginOtp('9812345678', 'longenough1'); assert.equal(r.s, 200); const ck2 = r.ck;
   r = await jc('POST', '/api/auth/password', { password: 'nope', new_password: 'brandnew123' }, ck2); assert.equal(r.s, 401);
   r = await jc('POST', '/api/auth/password', { password: 'longenough1', new_password: 'brandnew123' }, ck2); assert.equal(r.s, 200);
   r = await jc('GET', '/api/auth/me', null, ck); assert.equal(r.d.user, null); // other device logged out
@@ -60,11 +64,43 @@ const j = async (m, p, body, tok) => { const r = await fetch(B + p, { method: m,
   r = await j('GET', '/api/admin/users'); assert.equal(r.s, 401);
   r = await j('GET', '/api/admin/users', null, tok); assert.equal(r.d.length, 1); assert.equal(r.d[0].bookings, 1);
   r = await j('POST', '/api/admin/users/' + r.d[0].id + '/reset-password', { new_password: 'resetby-admin1' }, tok); assert.equal(r.s, 200);
-  r = await jc('POST', '/api/auth/login', { phone: '9812345678', password: 'resetby-admin1' }); assert.equal(r.s, 200);
-  let lk = false; for (let i = 0; i < 12; i++) { r = await jc('POST', '/api/auth/login', { phone: '9812345678', password: 'x' + i }); if (r.s === 429) lk = true } assert.ok(lk);
+  r = await loginOtp('9812345678', 'resetby-admin1', 'email'); assert.equal(r.s, 200);
+  // ----- OTP checks -----
+  r = await jc('GET', '/api/auth/channels'); assert.equal(r.s, 200); assert.equal(r.d.phone, true); assert.equal(r.d.email, true);
+  r = await jc('POST', '/api/auth/signup/start', { name: 'Ravi K', phone: '9833333333', password: 'longenough1', channel: 'email' }); assert.equal(r.s, 400); // email channel needs an email
+  r = await jc('POST', '/api/auth/signup/start', { name: 'Ravi K', phone: '9833333333', email: 'asha@x.co', password: 'longenough1', channel: 'email' }); assert.equal(r.s, 409); // email already used
+  r = await jc('POST', '/api/auth/signup/start', { name: 'Ravi K', phone: '9833333333', email: 'Ravi@X.co', password: 'longenough1', channel: 'email' }); assert.equal(r.s, 200); assert.equal(r.d.to, 'r***@x.co'); assert.ok(/^\d{6}$/.test(r.d.dev_code)); const rc = r.d.dev_code;
+  r = await jc('POST', '/api/auth/signup/start', { name: 'Ravi K', phone: '9833333333', email: 'Ravi@X.co', password: 'longenough1', channel: 'email' }); assert.equal(r.s, 429); // resend too fast
+  r = await jc('POST', '/api/auth/signup/verify', { name: 'Ravi K', phone: '9833333333', email: 'Ravi@X.co', password: 'longenough1', channel: 'email', code: rc === '000000' ? '111111' : '000000' }); assert.equal(r.s, 400); assert.ok(/4 tries left/.test(r.d.error));
+  r = await jc('POST', '/api/auth/signup/verify', { name: 'Ravi K', phone: '9833333333', email: 'Ravi@X.co', password: 'longenough1', channel: 'email', code: rc }); assert.equal(r.s, 201);
+  r = await jc('POST', '/api/auth/signup/verify', { name: 'Ravi K', phone: '9833333333', email: 'Ravi@X.co', password: 'longenough1', channel: 'email', code: rc }); assert.equal(r.s, 409); // a code works once
+  r = await loginOtp('ravi@x.co', 'longenough1', 'email'); assert.equal(r.s, 200); assert.equal(r.d.user.email, 'ravi@x.co'); // log in with email
+  { // five wrong codes lock the code
+    await sleep(1100); const a = await jc('POST', '/api/auth/login/start', { id: '9833333333', password: 'longenough1' }); const sn = await jc('POST', '/api/auth/login/send', { ticket: a.d.ticket, channel: 'phone' }); assert.equal(sn.s, 200);
+    let last; for (let i = 0; i < 5; i++) last = await jc('POST', '/api/auth/login/verify', { ticket: a.d.ticket, channel: 'phone', code: sn.d.dev_code === '123456' ? '654321' : '123456' }); assert.equal(last.s, 429);
+    last = await jc('POST', '/api/auth/login/verify', { ticket: a.d.ticket, channel: 'phone', code: sn.d.dev_code }); assert.equal(last.s, 400); // right code no longer works
+    last = await jc('POST', '/api/auth/login/verify', { ticket: a.d.ticket + 'x', channel: 'phone', code: '123456' }); assert.equal(last.s, 401); // forged ticket
+    last = await jc('POST', '/api/auth/login/send', { ticket: 'abc.def', channel: 'phone' }); assert.equal(last.s, 401);
+  }
+  // forgot password: OTP first, then the new password
+  r = await jc('POST', '/api/auth/reset/start', { id: '9999999999', channel: 'phone' }); assert.equal(r.s, 200); assert.equal(r.d.dev_code, undefined); // unknown account looks the same
+  r = await jc('POST', '/api/auth/reset/verify', { id: '9999999999', channel: 'phone', code: '123456' }); assert.equal(r.s, 400);
+  r = await jc('POST', '/api/auth/reset/start', { id: 'ravi@x.co', channel: 'email' }); assert.equal(r.s, 200); const rcode = r.d.dev_code; assert.ok(rcode);
+  r = await jc('POST', '/api/auth/reset/finish', { reset_ticket: 'x.y', new_password: 'newpass12345' }); assert.equal(r.s, 401);
+  r = await jc('POST', '/api/auth/reset/verify', { id: 'ravi@x.co', channel: 'email', code: rcode }); assert.equal(r.s, 200); const rt = r.d.reset_ticket; assert.ok(rt);
+  r = await jc('POST', '/api/auth/reset/finish', { reset_ticket: rt, new_password: 'short' }); assert.equal(r.s, 400);
+  r = await jc('POST', '/api/auth/reset/finish', { reset_ticket: rt, new_password: 'newpass12345' }); assert.equal(r.s, 200);
+  r = await jc('POST', '/api/auth/reset/finish', { reset_ticket: rt, new_password: 'another12345' }); assert.equal(r.s, 401); // ticket works once
+  r = await loginOtp('9833333333', 'longenough1'); assert.equal(r.s, 401); // old password is dead
+  r = await loginOtp('9833333333', 'newpass12345'); assert.equal(r.s, 200);
+  r = await jc('GET', '/api/auth/me', null, r.ck); assert.equal(r.d.user.name, 'Ravi K');
+  let lk = false; for (let i = 0; i < 12; i++) { r = await jc('POST', '/api/auth/login/start', { id: '9812345678', password: 'x' + i }); if (r.s === 429) lk = true } assert.ok(lk);
   // ----- public launch extras -----
   let x = await fetch(B + '/robots.txt'); let xt = await x.text(); assert.ok(xt.includes('Disallow: /admin') && xt.includes('Sitemap: https://www.example.in/sitemap.xml'));
-  x = await fetch(B + '/sitemap.xml'); xt = await x.text(); assert.ok(xt.includes('<loc>https://www.example.in/</loc>'));
+  x = await fetch(B + '/sitemap.xml'); xt = await x.text(); assert.ok(xt.includes('<loc>https://www.example.in/</loc>') && xt.includes('<loc>https://www.example.in/banaras</loc>') && xt.includes('<lastmod>') && xt.split('<url>').length === 9);
+  x = await fetch(B + '/banaras'); xt = await x.text(); assert.equal(x.status, 200); assert.ok(xt.includes('<title>Explore Banaras') && xt.includes('rel="canonical" href="https://www.example.in/banaras"'));
+  x = await fetch(B + '/reviews/'); assert.equal(x.status, 200);
+  x = await fetch(B + '/nope'); assert.equal(x.status, 404);
   x = await fetch(B + '/og.png'); assert.equal(x.headers.get('content-type'), 'image/png');
   x = await fetch(B + '/nope'); assert.equal(x.status, 404); assert.ok((await x.text()).includes('could not be found'));
   x = await fetch(B + '/api/nope'); assert.equal(x.status, 404); assert.ok((await x.json()).error);
@@ -105,7 +141,7 @@ const j = async (m, p, body, tok) => { const r = await fetch(B + p, { method: m,
   r = await j('PUT', '/api/admin/upcoming/11', { reg_date: '2026-12-18' }, tok); assert.equal(r.s, 200);
   r = await j('GET', '/api/upcoming'); assert.equal(r.d[0].reg_date, '2026-12-18');
   // ----- reviews -----
-  r = await jc('POST', '/api/auth/register', { name: 'Asha Rao', phone: '9822222222', email: 'asha2@x.co', password: 'longenough1' }); assert.equal(r.s, 201); const rck = r.ck;
+  r = await signup({ name: 'Asha Rao', phone: '9822222222', email: 'asha2@x.co', password: 'longenough1' }); assert.equal(r.s, 201); const rck = r.ck;
   r = await j('GET', '/api/reviews'); assert.equal(r.s, 200); assert.equal(r.d.count, 0); assert.equal(r.d.reviews.length, 0);
   r = await j('POST', '/api/reviews', { trek: 'Kedarkantha', rating: 5, body: 'A wonderful trek with a great team.' }); assert.equal(r.s, 401);
   r = await jc('POST', '/api/reviews', { trek: 'Kedarkantha', rating: 9, body: 'A wonderful trek with a great team.' }, rck); assert.equal(r.s, 400);

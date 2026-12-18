@@ -5,7 +5,7 @@ const http = require('node:http'), fs = require('node:fs'), path = require('node
   const { default: worker } = await import('./worker.js');
   const TYPES = { '.png': 'image/png', '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.webmanifest': 'application/manifest+json' };
   const ASSETS = { fetch: async rq => { const p = decodeURIComponent(new URL(rq.url).pathname); const f = path.join(__dirname, 'public', p); try { return new Response(fs.readFileSync(f), { status: 200, headers: { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream' } }); } catch { return new Response('That page could not be found.', { status: 404 }); } } };
-  const FIRST = /^(\/|\/index\.html|\/admin\/?|\/api\/.*|\/robots\.txt|\/sitemap\.xml|\/healthz|\/apple-touch-icon\.png)$/; // same list as run_worker_first in wrangler.toml
+  const FIRST = /^(\/|\/index\.html|\/(upcoming|treks|banaras|reviews|about|faq|contact)\/?|\/admin\/?|\/api\/.*|\/robots\.txt|\/sitemap\.xml|\/healthz|\/apple-touch-icon\.png)$/; // same list as run_worker_first in wrangler.toml
   const env = { ...process.env, ASSETS };
   const pending = [];
   http.createServer((q, r) => {

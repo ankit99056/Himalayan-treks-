@@ -57,3 +57,16 @@ alter table public.upcoming enable row level security;
 alter table public.reviews enable row level security;
 revoke all on all tables in schema public from anon, authenticated;
 revoke all on all sequences in schema public from anon, authenticated;
+
+-- One-time login / signup / password-reset codes (stored hashed, never in plain text)
+create table if not exists public.otps (
+  id bigint generated always as identity primary key,
+  purpose text not null,
+  target text not null,
+  code_hash text not null,
+  attempts integer not null default 0,
+  expires bigint not null,
+  created bigint not null
+);
+create index if not exists idx_otps_target on public.otps(purpose, target);
+alter table public.otps enable row level security;
