@@ -124,7 +124,7 @@ const UPCOMING_SEED = [{ k: 11, title: 'Manali Strangers Trip in New Year 2027',
 const OTP_TEST_ECHO = process.env.OTP_TEST_ECHO === '1'; // tests only: returns the code in the reply. NEVER set this on the live website.
 const OTP_TTL = 600000, OTP_COOLDOWN = Number(process.env.OTP_COOLDOWN_MS || 45000), OTP_TRIES = 5;
 const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-const maskTarget = (ch, t) => ch === 'email' ? t.split('@')[0].slice(0, 1) + '***@' + t.split('@')[1] : '******' + String(t).slice(-4);
+const maskTarget = (ch, t) => t.split('@')[0].slice(0, 1) + '***@' + t.split('@')[1];
 const otpHash = (purpose, target, code) => crypto.createHmac('sha256', SECRET).update(purpose + '|' + target + '|' + code).digest('hex');
 const signTicket = o => { const b = Buffer.from(JSON.stringify(o)).toString('base64url'); return b + '.' + crypto.createHmac('sha256', SECRET).update('ticket|' + b).digest('base64url'); };
 function readTicket(t, purpose) {
@@ -134,7 +134,7 @@ function readTicket(t, purpose) {
 }
 function otpChannels() {
   const e = process.env;
-  return { phone: OTP_TEST_ECHO || !!(e.FAST2SMS_API_KEY || (e.MSG91_AUTHKEY && e.MSG91_TEMPLATE_ID)), email: OTP_TEST_ECHO || !!((e.RESEND_API_KEY || e.BREVO_API_KEY) && e.EMAIL_FROM) };
+  return { email: OTP_TEST_ECHO || !!((e.RESEND_API_KEY || e.BREVO_API_KEY) && e.EMAIL_FROM) };
 }
 async function postJson(url, headers, body) {
   const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
@@ -145,7 +145,7 @@ async function postJson(url, headers, body) {
 async function deliverOtp(channel, target, code) {
   const e = process.env;
   try {
-    if (channel === 'email') {
+    {
       const from = (e.EMAIL_FROM || '').trim(), subject = 'Your Himalayan Treks verification code';
       const text = 'Your Himalayan Treks verification code is ' + code + '.\nIt is valid for 10 minutes. Please do not share it with anyone.\nIf you did not ask for this code, you can ignore this email.';
       if (e.RESEND_API_KEY && from) return (await postJson('https://api.resend.com/emails', { Authorization: 'Bearer ' + e.RESEND_API_KEY }, { from, to: [target], subject, text })).ok;
@@ -154,11 +154,6 @@ async function deliverOtp(channel, target, code) {
         return (await postJson('https://api.brevo.com/v3/smtp/email', { 'api-key': e.BREVO_API_KEY }, { sender, to: [{ email: target }], subject, textContent: text })).ok;
       }
       return null;
-    }
-    if (e.FAST2SMS_API_KEY) { const r = await postJson('https://www.fast2sms.com/dev/bulkV2', { authorization: e.FAST2SMS_API_KEY }, { route: 'otp', variables_values: code, numbers: target }); return r.ok && !!(r.j && r.j.return === true); }
-    if (e.MSG91_AUTHKEY && e.MSG91_TEMPLATE_ID) {
-      const r = await postJson('https://control.msg91.com/api/v5/otp?' + new URLSearchParams({ template_id: e.MSG91_TEMPLATE_ID, mobile: '91' + target, otp: code, otp_expiry: '10', otp_length: '6', realTimeResponse: '1' }), { authkey: e.MSG91_AUTHKEY }, {});
-      return r.ok && !!(r.j && r.j.type === 'success');
     }
     return null;
   } catch (err) { console.log('OTP delivery error:', err && err.message); return false; }
@@ -170,7 +165,7 @@ async function issueOtp(purpose, channel, target) {
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   if (!OTP_TEST_ECHO) {
     const ok = await deliverOtp(channel, target, code);
-    if (ok === null) return { err: 503, msg: 'Sending ' + (channel === 'email' ? 'email' : 'SMS') + ' codes is not set up yet. Please try the other option or message us on WhatsApp at +91 9905617225.' };
+    if (ok === null) return { err: 503, msg: 'Sending email codes is not set up yet. Please message us on WhatsApp at +91 9905617225.' };
     if (!ok) return { err: 502, msg: 'We could not send the code right now. Please try again in a minute.' };
   }
   await store.remove('otps', { expires: { lt: Date.now() } });
@@ -191,13 +186,12 @@ async function checkOtp(purpose, target, code) {
   return null;
 }
 function signupFields(b) {
-  const name = clean(b.name, 80), phone = digits(b.phone).slice(-10), email = clean(b.email, 120).toLowerCase(), pw = String(b.password || ''), channel = b.channel === 'email' ? 'email' : 'phone';
+  const name = clean(b.name, 80), phone = digits(b.phone).slice(-10), email = clean(b.email, 120).toLowerCase(), pw = String(b.password || '');
   if (name.length < 2) return { error: 'Please enter your name.' };
   if (phone.length !== 10) return { error: 'Please enter a 10-digit phone number.' };
-  if (email && !emailOk(email)) return { error: 'Please enter a valid email address.' };
-  if (channel === 'email' && !email) return { error: 'Please enter your email address to get the code by email.' };
+  if (!emailOk(email)) return { error: 'Please enter a valid email address. We send your confirmation code there.' };
   if (pw.length < 8 || pw.length > 100) return { error: 'Password must be at least 8 characters.' };
-  return { name, phone, email, pw, channel };
+  return { name, phone, email, pw };
 }
 async function findUser(id) {
   if (!id) return null;
@@ -419,64 +413,48 @@ async function handle(req, res) {
   if (m === 'GET' && p === '/healthz') return send(res, 200, { ok: true });
   if (m === 'GET' && p === '/admin') return send(res, 200, IN_WORKER ? (globalThis.__ADMIN_HTML || '<!doctype html><meta charset="utf-8"><title>Admin</title><p style="font:16px system-ui;padding:24px">The admin page file is missing. Upload <b>public/admin.html</b> to your GitHub repository and deploy again.') : fs.readFileSync(path.join(__dirname, 'public', 'admin.html')), 'text/html; charset=utf-8', { 'X-Robots-Tag': 'noindex, nofollow' });
 
-  // ----- customer accounts: every sign up, login and password reset is confirmed with a one-time code (OTP) by SMS or email -----
+  // ----- customer accounts: sign up and password reset are confirmed with a one-time code (OTP) sent by email; login is just phone/email + password -----
   if (m === 'GET' && p === '/api/auth/channels') return send(res, 200, otpChannels());
   if (m === 'POST' && p === '/api/auth/signup/start') {
     if (limited('otpip|' + ip, 20, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
     const f = signupFields(await readJson(req)); if (f.error) return fail(res, 400, f.error);
     if (await first('users', { phone: f.phone })) return fail(res, 409, 'An account with this phone number already exists. Please log in.');
-    if (f.email && await first('users', { email: f.email })) return fail(res, 409, 'An account with this email already exists. Please log in.');
-    const target = f.channel === 'email' ? f.email : f.phone, r = await issueOtp('signup', f.channel, target);
+    if (await first('users', { email: f.email })) return fail(res, 409, 'An account with this email already exists. Please log in.');
+    const target = f.email, r = await issueOtp('signup', 'email', target);
     if (r.err) return fail(res, r.err, r.msg);
-    return send(res, 200, { sent: true, channel: f.channel, to: maskTarget(f.channel, target), expires_in: OTP_TTL / 1000, dev_code: r.dev_code });
+    return send(res, 200, { sent: true, channel: 'email', to: maskTarget('email', target), expires_in: OTP_TTL / 1000, dev_code: r.dev_code });
   }
   if (m === 'POST' && p === '/api/auth/signup/verify') {
     if (limited('otpv|' + ip, 40, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
     const b = await readJson(req), f = signupFields(b); if (f.error) return fail(res, 400, f.error);
     if (await first('users', { phone: f.phone })) return fail(res, 409, 'An account with this phone number already exists. Please log in.');
-    if (f.email && await first('users', { email: f.email })) return fail(res, 409, 'An account with this email already exists. Please log in.');
-    const bad = await checkOtp('signup', f.channel === 'email' ? f.email : f.phone, b.code); if (bad) return fail(res, bad.code, bad.msg);
+    if (await first('users', { email: f.email })) return fail(res, 409, 'An account with this email already exists. Please log in.');
+    const bad = await checkOtp('signup', f.email, b.code); if (bad) return fail(res, bad.code, bad.msg);
     const salt = crypto.randomBytes(16).toString('hex');
     const r = await store.insert('users', { name: f.name, phone: f.phone, email: f.email, pass_salt: salt, pass_hash: hashPw(f.pw, salt), created_at: now() });
     customerSync(Number(r.id), f.name, f.phone, f.email, now());
     return startSession(req, res, Number(r.id), { user: { name: f.name, phone: f.phone, email: f.email } }, 201);
   }
-  if (m === 'POST' && p === '/api/auth/login/start') {
-    const b = await readJson(req), id = String(b.id || b.phone || '').trim(), pw = String(b.password || '');
+  if (m === 'POST' && p === '/api/auth/login') {
+    const b = await readJson(req), id = String(b.id || b.phone || b.email || '').trim(), pw = String(b.password || '');
     if (limited('login|' + ip, 15, 600000) || limited('loginp|' + id.toLowerCase(), 8, 600000)) return fail(res, 429, 'Too many attempts. Please wait a few minutes and try again.');
     const u = await findUser(id);
     const ok = u ? checkPw(pw, u.pass_salt, u.pass_hash) : (hashPw(pw, 'x'.repeat(32)), false);
     if (!ok) return fail(res, 401, 'Phone number, email or password is not correct.');
-    const ch = { phone: maskTarget('phone', u.phone) }; if (u.email) ch.email = maskTarget('email', u.email);
-    return send(res, 200, { ticket: signTicket({ u: u.id, p: 'login', x: Date.now() + 600000 }), channels: ch });
-  }
-  if (m === 'POST' && p === '/api/auth/login/send') {
-    if (limited('otpip|' + ip, 20, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
-    const b = await readJson(req), t = readTicket(b.ticket, 'login'); if (!t) return fail(res, 401, 'Your login session expired. Please start again.');
-    const u = await first('users', { id: t.u }); if (!u) return fail(res, 401, 'Your login session expired. Please start again.');
-    const channel = b.channel === 'email' && u.email ? 'email' : 'phone', target = channel === 'email' ? u.email : u.phone;
-    const r = await issueOtp('login', channel, target); if (r.err) return fail(res, r.err, r.msg);
-    return send(res, 200, { sent: true, channel, to: maskTarget(channel, target), expires_in: OTP_TTL / 1000, dev_code: r.dev_code });
-  }
-  if (m === 'POST' && p === '/api/auth/login/verify') {
-    if (limited('otpv|' + ip, 40, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
-    const b = await readJson(req), t = readTicket(b.ticket, 'login'); if (!t) return fail(res, 401, 'Your login session expired. Please start again.');
-    const u = await first('users', { id: t.u }); if (!u) return fail(res, 401, 'Your login session expired. Please start again.');
-    const bad = await checkOtp('login', b.channel === 'email' && u.email ? u.email : u.phone, b.code); if (bad) return fail(res, bad.code, bad.msg);
     return startSession(req, res, u.id, { user: { name: u.name, phone: u.phone, email: u.email } });
   }
   if (m === 'POST' && p === '/api/auth/reset/start') {
     if (limited('otpip|' + ip, 20, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
-    const b = await readJson(req), channel = b.channel === 'email' ? 'email' : 'phone', u = await findUser(String(b.id || '').trim());
-    const target = u ? (channel === 'email' ? u.email : u.phone) : '';
+    const b = await readJson(req), channel = 'email', u = await findUser(String(b.id || '').trim());
+    const target = u ? u.email : '';
     let dev;
     if (target) { const r = await issueOtp('reset', channel, target); if (r.err) return fail(res, r.err, r.msg); dev = r.dev_code; }
-    return send(res, 200, { sent: true, channel, message: 'If an account with these details exists, we have sent a code.', dev_code: target ? dev : undefined });
+    return send(res, 200, { sent: true, channel, message: 'If an account with these details exists, we have sent a code to its email address.', dev_code: target ? dev : undefined });
   }
   if (m === 'POST' && p === '/api/auth/reset/verify') {
     if (limited('otpv|' + ip, 40, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
-    const b = await readJson(req), channel = b.channel === 'email' ? 'email' : 'phone', u = await findUser(String(b.id || '').trim());
-    const target = u ? (channel === 'email' ? u.email : u.phone) : '';
+    const b = await readJson(req), u = await findUser(String(b.id || '').trim());
+    const target = u ? u.email : '';
     if (!target) return fail(res, 400, 'That code is not correct.');
     const bad = await checkOtp('reset', target, b.code); if (bad) return fail(res, bad.code, bad.msg);
     return send(res, 200, { reset_ticket: signTicket({ u: u.id, p: 'reset', h: String(u.pass_hash).slice(0, 12), x: Date.now() + 600000 }) });
