@@ -184,16 +184,15 @@ Every booking, payment, cancellation and change is also written to a Google Shee
 
 Customers who are logged in can write a review on the website (menu: Rating and Review). A new review is saved as "pending" and shows on the website only after you approve it in the admin page (section "Customer reviews"). You can also add a public reply, hide a review or delete it. Supabase users: run the `reviews` part of `supabase/schema.sql` once (already done for the "Himalayan treks" project).
 
-## Sign up, log in and forgot password (OTP)
+## Sign up and forgot password (email OTP)
 
-Every new account, every login and every password reset is confirmed with a 6-digit one-time code (OTP) sent to the customer's phone (SMS) or email, whichever they choose. Codes last 10 minutes, allow 5 wrong tries, and can be re-sent after 45 seconds. Forgot password: enter phone or email, confirm the OTP, then create a new password.
+- **Log in** needs only phone number (or email) and password. No code.
+- **Sign up** is confirmed with a 6-digit code sent to the customer's email.
+- **Forgot password**: enter phone or email, confirm the code sent to the account's email, then create a new password.
+- Codes last 10 minutes, allow 5 wrong tries, and can be re-sent after 45 seconds. SMS is not used.
+- Older accounts that were created without an email cannot reset by email; reset those from the admin page.
 
-Codes only send once you add a sender. Until then customers see "not set up yet" and can message you on WhatsApp.
-
-- Email: create a Resend or Brevo account, verify your sender, then set `RESEND_API_KEY` (or `BREVO_API_KEY`) and `EMAIL_FROM`.
-- SMS (India): create a Fast2SMS account and set `FAST2SMS_API_KEY`, or MSG91 and set `MSG91_AUTHKEY` and `MSG91_TEMPLATE_ID` (needs an approved DLT template).
-- Add these as Secrets in Cloudflare (Worker → Settings → Variables and Secrets), never in GitHub.
-- Run the SQL in `supabase/schema.sql` once if you use Supabase (it adds the `otps` table).
+Codes only send once you add an email sender: create a Resend or Brevo account, verify your sender, then set `RESEND_API_KEY` (or `BREVO_API_KEY`) and `EMAIL_FROM` as Secrets in Cloudflare (Worker, Settings, Variables and Secrets), never in GitHub. Run the SQL in `supabase/schema.sql` once if you use Supabase (it adds the `otps` table).
 
 ## Google Search Console and sitemap
 

@@ -27,6 +27,6 @@ Every time files change on GitHub, Cloudflare publishes the new version by itsel
 - Test locally: `npm install` then `npm run dev:cloudflare`.
 - `npm test` checks the backend three ways: with local SQLite, with Supabase, and through the Cloudflare Worker adapter.
 
-## OTP and sitemap settings
+## Email OTP and sitemap settings
 
-Add these as Secrets: `RESEND_API_KEY` (or `BREVO_API_KEY`) with `EMAIL_FROM`, and `FAST2SMS_API_KEY` (or `MSG91_AUTHKEY` with `MSG91_TEMPLATE_ID`). Add `SITE_URL` as a variable (your website address, no slash at the end). Never add `OTP_TEST_ECHO`. See README.md.
+Add these as Secrets: `RESEND_API_KEY` (or `BREVO_API_KEY`) and `EMAIL_FROM`. Add `SITE_URL` as a variable (your website address, no slash at the end). Never add `OTP_TEST_ECHO`. See README.md.
