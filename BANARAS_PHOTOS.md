@@ -33,3 +33,4 @@ File names (all lower case, `.jpg`):
 - `bod.jpg`  (Bodh Gaya: Mahabodhi Temple)
 - `gaya.jpg`  (Gaya: Vishnupad Temple)
 - `raj.jpg`  (Rajgir and Nalanda)
+Note: the website now shows a photo only for place ids listed in `BN_HAVE` (search for it in `public/index.html`). After you add a file such as `public/banaras/dashashwamedh.jpg`, add `"dashashwamedh"` to that list.

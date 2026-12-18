@@ -78,8 +78,33 @@ let SITE = '<!doctype html><title>Himalayan Treks</title><p>The website file pub
 try { SITE = (IN_WORKER ? String(globalThis.__SITE_HTML || '') : fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8')).replace("var API_BASE='';", 'var API_BASE=location.origin;'); } catch (e) { console.log('Warning: public/index.html not found.'); }
 const seoTags = SITE_URL ? '<link rel="canonical" href="' + SITE_URL + '/"><meta property="og:url" content="' + SITE_URL + '/"><meta property="og:image" content="' + SITE_URL + '/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:image" content="' + SITE_URL + '/og.png">' : '';
 SITE = SITE.replace('<!--SEO-->', seoTags);
-const SITE_ETAG = '"' + crypto.createHash('sha1').update(SITE).digest('hex').slice(0, 20) + '"';
-const SITE_GZ = zlib.gzipSync(SITE, { level: 9 });
+// Pages that have their own web address (these go in the sitemap for Google)
+const PAGES = {
+  '/': { t: null, d: null, p: '1.0' },
+  '/upcoming': { t: 'Upcoming Trips from Varanasi | Himalayan Treks', d: 'See the next group trips from Varanasi: dates, price, what is included and how to register.', p: '0.9' },
+  '/treks': { t: 'Himalayan Treks from Varanasi | Trek Itineraries, Maps and Weather', d: 'Day-wise itineraries, route maps, weather and costs for Himalayan treks organised from Varanasi.', p: '0.9' },
+  '/banaras': { t: 'Explore Banaras (Varanasi) 1 to 4 Day Packages | Himalayan Treks', d: 'Explore Banaras with 1, 2, 3 or 4 day packages. Stay, food, travel and a local guide, with a day-wise schedule and route map.', p: '0.8' },
+  '/reviews': { t: 'Rating and Review | Himalayan Treks', d: 'Read what trekkers say about Himalayan Treks and share your own rating and review.', p: '0.6' },
+  '/about': { t: 'About Himalayan Treks | A Journey of Faith and Adventure', d: 'Himalayan Treks is a Varanasi based company that organises safe, friendly group treks in the Indian Himalayas.', p: '0.6' },
+  '/faq': { t: 'Trek Help and FAQ | Himalayan Treks', d: 'Answers about fitness, packing, safety, payment and booking for our group treks.', p: '0.6' },
+  '/contact': { t: 'Contact Himalayan Treks | Varanasi', d: 'Call or WhatsApp Himalayan Treks on +91 9905617225 or write to himalayantrekss@gmail.com.', p: '0.7' }
+};
+const escA = x => String(x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const pageCache = {};
+function pageHtml(p) {
+  if (pageCache[p]) return pageCache[p];
+  let h = SITE; const pg = PAGES[p];
+  if (p !== '/' && pg) {
+    h = h.replace(/<title>[^<]*<\/title>/, '<title>' + escA(pg.t) + '</title>')
+      .replace(/(<meta name="description" content=")[^"]*(")/, '$1' + escA(pg.d) + '$2')
+      .replace(/(<meta property="og:title" content=")[^"]*(")/, '$1' + escA(pg.t) + '$2')
+      .replace(/(<meta property="og:description" content=")[^"]*(")/, '$1' + escA(pg.d) + '$2');
+    if (SITE_URL) h = h.split('<link rel="canonical" href="' + SITE_URL + '/">').join('<link rel="canonical" href="' + SITE_URL + p + '">').split('<meta property="og:url" content="' + SITE_URL + '/">').join('<meta property="og:url" content="' + SITE_URL + p + '">');
+  }
+  return (pageCache[p] = { html: h, gz: zlib.gzipSync(h, { level: 9 }), etag: '"' + crypto.createHash('sha1').update(h).digest('hex').slice(0, 20) + '"' });
+}
+const baseUrl = req => SITE_URL || ((IN_WORKER || TRUST_PROXY) && /^[a-z0-9.-]+(:\d+)?$/i.test(req.headers.host || '') ? ((req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim() === 'http' ? 'http' : 'https') + '://' + req.headers.host : '');
+const SITE_BUILT = new Date().toISOString().slice(0, 10);
 let OG = null; try { if (!IN_WORKER) OG = fs.readFileSync(path.join(__dirname, 'public', 'og.png')); } catch {}
 // files that make the website installable as a phone app (PWA)
 const APP_FILES = {};
@@ -95,6 +120,90 @@ const NOT_FOUND_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-
 
 const UPCOMING_SEED = [{ k: 11, title: 'Manali Strangers Trip in New Year 2027', tag: 'Travel with Strangers... Return with Friends',
   intro: 'Start the New Year with strangers, mountains, friendship and unforgettable memories!', start_date: '2027-01-09', end_date: '2027-01-13', reg_date: '2026-12-25', shown: 1 }];
+// ----- one-time codes (OTP) -----
+const OTP_TEST_ECHO = process.env.OTP_TEST_ECHO === '1'; // tests only: returns the code in the reply. NEVER set this on the live website.
+const OTP_TTL = 600000, OTP_COOLDOWN = Number(process.env.OTP_COOLDOWN_MS || 45000), OTP_TRIES = 5;
+const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+const maskTarget = (ch, t) => ch === 'email' ? t.split('@')[0].slice(0, 1) + '***@' + t.split('@')[1] : '******' + String(t).slice(-4);
+const otpHash = (purpose, target, code) => crypto.createHmac('sha256', SECRET).update(purpose + '|' + target + '|' + code).digest('hex');
+const signTicket = o => { const b = Buffer.from(JSON.stringify(o)).toString('base64url'); return b + '.' + crypto.createHmac('sha256', SECRET).update('ticket|' + b).digest('base64url'); };
+function readTicket(t, purpose) {
+  const [b, s] = String(t || '').split('.'); if (!b || !s) return null;
+  if (!sameText(crypto.createHmac('sha256', SECRET).update('ticket|' + b).digest('base64url'), s)) return null;
+  try { const o = JSON.parse(Buffer.from(b, 'base64url').toString()); return o.p === purpose && o.x > Date.now() ? o : null; } catch { return null; }
+}
+function otpChannels() {
+  const e = process.env;
+  return { phone: OTP_TEST_ECHO || !!(e.FAST2SMS_API_KEY || (e.MSG91_AUTHKEY && e.MSG91_TEMPLATE_ID)), email: OTP_TEST_ECHO || !!((e.RESEND_API_KEY || e.BREVO_API_KEY) && e.EMAIL_FROM) };
+}
+async function postJson(url, headers, body) {
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
+  try { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined, signal: ac.signal }); const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch {} return { ok: r.ok, j, text }; }
+  finally { clearTimeout(tm); }
+}
+// returns true (sent), false (the provider refused) or null (no provider is set up)
+async function deliverOtp(channel, target, code) {
+  const e = process.env;
+  try {
+    if (channel === 'email') {
+      const from = (e.EMAIL_FROM || '').trim(), subject = 'Your Himalayan Treks verification code';
+      const text = 'Your Himalayan Treks verification code is ' + code + '.\nIt is valid for 10 minutes. Please do not share it with anyone.\nIf you did not ask for this code, you can ignore this email.';
+      if (e.RESEND_API_KEY && from) return (await postJson('https://api.resend.com/emails', { Authorization: 'Bearer ' + e.RESEND_API_KEY }, { from, to: [target], subject, text })).ok;
+      if (e.BREVO_API_KEY && from) {
+        const mm = /^(.*)<(.+)>$/.exec(from), sender = mm ? { name: mm[1].trim().replace(/"/g, '') || 'Himalayan Treks', email: mm[2].trim() } : { name: 'Himalayan Treks', email: from };
+        return (await postJson('https://api.brevo.com/v3/smtp/email', { 'api-key': e.BREVO_API_KEY }, { sender, to: [{ email: target }], subject, textContent: text })).ok;
+      }
+      return null;
+    }
+    if (e.FAST2SMS_API_KEY) { const r = await postJson('https://www.fast2sms.com/dev/bulkV2', { authorization: e.FAST2SMS_API_KEY }, { route: 'otp', variables_values: code, numbers: target }); return r.ok && !!(r.j && r.j.return === true); }
+    if (e.MSG91_AUTHKEY && e.MSG91_TEMPLATE_ID) {
+      const r = await postJson('https://control.msg91.com/api/v5/otp?' + new URLSearchParams({ template_id: e.MSG91_TEMPLATE_ID, mobile: '91' + target, otp: code, otp_expiry: '10', otp_length: '6', realTimeResponse: '1' }), { authkey: e.MSG91_AUTHKEY }, {});
+      return r.ok && !!(r.j && r.j.type === 'success');
+    }
+    return null;
+  } catch (err) { console.log('OTP delivery error:', err && err.message); return false; }
+}
+async function issueOtp(purpose, channel, target) {
+  const old = (await store.select('otps', { where: { purpose, target }, limit: 1 }))[0];
+  if (old && Date.now() - old.created < OTP_COOLDOWN) return { err: 429, msg: 'Please wait ' + Math.ceil((OTP_COOLDOWN - (Date.now() - old.created)) / 1000) + ' seconds before asking for a new code.' };
+  if (limited('otp|' + purpose + '|' + target, 5, 3600000)) return { err: 429, msg: 'Too many codes were requested. Please try again after an hour.' };
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  if (!OTP_TEST_ECHO) {
+    const ok = await deliverOtp(channel, target, code);
+    if (ok === null) return { err: 503, msg: 'Sending ' + (channel === 'email' ? 'email' : 'SMS') + ' codes is not set up yet. Please try the other option or message us on WhatsApp at +91 9905617225.' };
+    if (!ok) return { err: 502, msg: 'We could not send the code right now. Please try again in a minute.' };
+  }
+  await store.remove('otps', { expires: { lt: Date.now() } });
+  await store.remove('otps', { purpose, target });
+  await store.insert('otps', { purpose, target, code_hash: otpHash(purpose, target, code), attempts: 0, expires: Date.now() + OTP_TTL, created: Date.now() });
+  return { ok: true, dev_code: OTP_TEST_ECHO ? code : undefined };
+}
+async function checkOtp(purpose, target, code) {
+  const row = (await store.select('otps', { where: { purpose, target }, limit: 1 }))[0];
+  if (!row || row.expires < Date.now()) { if (row) await store.remove('otps', { purpose, target }); return { code: 400, msg: 'This code has expired. Please ask for a new code.' }; }
+  if (!sameText(otpHash(purpose, target, String(code || '').replace(/\D/g, '')), row.code_hash)) {
+    const left = OTP_TRIES - row.attempts - 1;
+    if (left <= 0) { await store.remove('otps', { purpose, target }); return { code: 429, msg: 'Too many wrong codes. Please ask for a new code.' }; }
+    await store.update('otps', { id: row.id }, { attempts: row.attempts + 1 });
+    return { code: 400, msg: 'That code is not correct. ' + left + ' ' + (left > 1 ? 'tries' : 'try') + ' left.' };
+  }
+  await store.remove('otps', { purpose, target });
+  return null;
+}
+function signupFields(b) {
+  const name = clean(b.name, 80), phone = digits(b.phone).slice(-10), email = clean(b.email, 120).toLowerCase(), pw = String(b.password || ''), channel = b.channel === 'email' ? 'email' : 'phone';
+  if (name.length < 2) return { error: 'Please enter your name.' };
+  if (phone.length !== 10) return { error: 'Please enter a 10-digit phone number.' };
+  if (email && !emailOk(email)) return { error: 'Please enter a valid email address.' };
+  if (channel === 'email' && !email) return { error: 'Please enter your email address to get the code by email.' };
+  if (pw.length < 8 || pw.length > 100) return { error: 'Password must be at least 8 characters.' };
+  return { name, phone, email, pw, channel };
+}
+async function findUser(id) {
+  if (!id) return null;
+  if (id.includes('@')) return emailOk(id.toLowerCase()) ? await first('users', { email: id.toLowerCase() }) : null;
+  const ph = digits(id).slice(-10); return ph.length === 10 ? await first('users', { phone: ph }) : null;
+}
 const REVIEW_EXTRA = ['Banaras tour', 'Himalayan Treks (overall)'];
 const shortName = n => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? w[0] + ' ' + w[w.length - 1][0].toUpperCase() + '.' : (w[0] || 'Traveller'); };
 const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
@@ -290,16 +399,19 @@ async function handle(req, res) {
   const ip = clientIp(req);
   let g;
 
-  if (m === 'GET' && (p === '/' || p === '/index.html')) {
-    const h = { 'Cache-Control': 'no-cache', 'ETag': SITE_ETAG };
-    if (req.headers['if-none-match'] === SITE_ETAG) return send(res, 304, '', 'text/html; charset=utf-8', h);
-    if (/\bgzip\b/.test(req.headers['accept-encoding'] || '')) { h['Content-Encoding'] = 'gzip'; return send(res, 200, SITE_GZ, 'text/html; charset=utf-8', h); }
-    return send(res, 200, SITE, 'text/html; charset=utf-8', h);
+  if (m === 'GET' && (p === '/index.html' || PAGES[p.length > 1 ? p.replace(/\/+$/, '') : p])) {
+    const pc = pageHtml(p === '/index.html' ? '/' : (p.length > 1 ? p.replace(/\/+$/, '') : p));
+    const h = { 'Cache-Control': 'no-cache', 'ETag': pc.etag };
+    if (req.headers['if-none-match'] === pc.etag) return send(res, 304, '', 'text/html; charset=utf-8', h);
+    if (/\bgzip\b/.test(req.headers['accept-encoding'] || '')) { h['Content-Encoding'] = 'gzip'; return send(res, 200, pc.gz, 'text/html; charset=utf-8', h); }
+    return send(res, 200, pc.html, 'text/html; charset=utf-8', h);
   }
-  if (m === 'GET' && p === '/robots.txt') return send(res, 200, 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n' + (SITE_URL ? 'Sitemap: ' + SITE_URL + '/sitemap.xml\n' : ''), 'text/plain; charset=utf-8');
+  if (m === 'GET' && p === '/robots.txt') { const bu = baseUrl(req); return send(res, 200, 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n' + (bu ? '\nSitemap: ' + bu + '/sitemap.xml\n' : ''), 'text/plain; charset=utf-8'); }
   if (m === 'GET' && p === '/sitemap.xml') {
-    if (!SITE_URL) return send(res, 404, NOT_FOUND_PAGE, 'text/html; charset=utf-8');
-    return send(res, 200, '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + SITE_URL + '/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>\n', 'application/xml; charset=utf-8');
+    const base = baseUrl(req);
+    if (!base) return send(res, 404, NOT_FOUND_PAGE, 'text/html; charset=utf-8');
+    const urls = Object.keys(PAGES).map(k => '<url><loc>' + base + (k === '/' ? '/' : k) + '</loc><lastmod>' + SITE_BUILT + '</lastmod><changefreq>' + (k === '/' || k === '/upcoming' ? 'weekly' : 'monthly') + '</changefreq><priority>' + PAGES[k].p + '</priority></url>').join('');
+    return send(res, 200, '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + '</urlset>\n', 'application/xml; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
   }
   if (m === 'GET' && p === '/og.png' && OG) return send(res, 200, OG, 'image/png', { 'Cache-Control': 'public, max-age=86400' });
   if (m === 'GET' && p === '/favicon.ico') return send(res, 204, '');
@@ -307,28 +419,79 @@ async function handle(req, res) {
   if (m === 'GET' && p === '/healthz') return send(res, 200, { ok: true });
   if (m === 'GET' && p === '/admin') return send(res, 200, IN_WORKER ? (globalThis.__ADMIN_HTML || '<!doctype html><meta charset="utf-8"><title>Admin</title><p style="font:16px system-ui;padding:24px">The admin page file is missing. Upload <b>public/admin.html</b> to your GitHub repository and deploy again.') : fs.readFileSync(path.join(__dirname, 'public', 'admin.html')), 'text/html; charset=utf-8', { 'X-Robots-Tag': 'noindex, nofollow' });
 
-  // ----- customer accounts -----
-  if (m === 'POST' && p === '/api/auth/register') {
-    if (limited('reg|' + ip, 8, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
-    const b = await readJson(req);
-    const name = clean(b.name, 80), phone = digits(b.phone).slice(-10), email = clean(b.email, 120), pw = String(b.password || '');
-    if (name.length < 2) return fail(res, 400, 'Please enter your name.');
-    if (phone.length !== 10) return fail(res, 400, 'Please enter a 10-digit phone number.');
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'Please enter a valid email address.');
-    if (pw.length < 8 || pw.length > 100) return fail(res, 400, 'Password must be at least 8 characters.');
-    if (await first('users', { phone })) return fail(res, 409, 'An account with this phone number already exists. Please log in.');
-    const salt = crypto.randomBytes(16).toString('hex');
-    const r = await store.insert('users', { name, phone, email, pass_salt: salt, pass_hash: hashPw(pw, salt), created_at: now() });
-    customerSync(Number(r.id), name, phone, email, now());
-    return startSession(req, res, Number(r.id), { user: { name, phone, email } }, 201);
+  // ----- customer accounts: every sign up, login and password reset is confirmed with a one-time code (OTP) by SMS or email -----
+  if (m === 'GET' && p === '/api/auth/channels') return send(res, 200, otpChannels());
+  if (m === 'POST' && p === '/api/auth/signup/start') {
+    if (limited('otpip|' + ip, 20, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
+    const f = signupFields(await readJson(req)); if (f.error) return fail(res, 400, f.error);
+    if (await first('users', { phone: f.phone })) return fail(res, 409, 'An account with this phone number already exists. Please log in.');
+    if (f.email && await first('users', { email: f.email })) return fail(res, 409, 'An account with this email already exists. Please log in.');
+    const target = f.channel === 'email' ? f.email : f.phone, r = await issueOtp('signup', f.channel, target);
+    if (r.err) return fail(res, r.err, r.msg);
+    return send(res, 200, { sent: true, channel: f.channel, to: maskTarget(f.channel, target), expires_in: OTP_TTL / 1000, dev_code: r.dev_code });
   }
-  if (m === 'POST' && p === '/api/auth/login') {
-    const b = await readJson(req); const phone = digits(b.phone).slice(-10), pw = String(b.password || '');
-    if (limited('login|' + ip, 15, 600000) || limited('loginp|' + phone, 8, 600000)) return fail(res, 429, 'Too many attempts. Please wait a few minutes and try again.');
-    const u = await first('users', { phone });
+  if (m === 'POST' && p === '/api/auth/signup/verify') {
+    if (limited('otpv|' + ip, 40, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
+    const b = await readJson(req), f = signupFields(b); if (f.error) return fail(res, 400, f.error);
+    if (await first('users', { phone: f.phone })) return fail(res, 409, 'An account with this phone number already exists. Please log in.');
+    if (f.email && await first('users', { email: f.email })) return fail(res, 409, 'An account with this email already exists. Please log in.');
+    const bad = await checkOtp('signup', f.channel === 'email' ? f.email : f.phone, b.code); if (bad) return fail(res, bad.code, bad.msg);
+    const salt = crypto.randomBytes(16).toString('hex');
+    const r = await store.insert('users', { name: f.name, phone: f.phone, email: f.email, pass_salt: salt, pass_hash: hashPw(f.pw, salt), created_at: now() });
+    customerSync(Number(r.id), f.name, f.phone, f.email, now());
+    return startSession(req, res, Number(r.id), { user: { name: f.name, phone: f.phone, email: f.email } }, 201);
+  }
+  if (m === 'POST' && p === '/api/auth/login/start') {
+    const b = await readJson(req), id = String(b.id || b.phone || '').trim(), pw = String(b.password || '');
+    if (limited('login|' + ip, 15, 600000) || limited('loginp|' + id.toLowerCase(), 8, 600000)) return fail(res, 429, 'Too many attempts. Please wait a few minutes and try again.');
+    const u = await findUser(id);
     const ok = u ? checkPw(pw, u.pass_salt, u.pass_hash) : (hashPw(pw, 'x'.repeat(32)), false);
-    if (!ok) return fail(res, 401, 'Phone number or password is not correct.');
+    if (!ok) return fail(res, 401, 'Phone number, email or password is not correct.');
+    const ch = { phone: maskTarget('phone', u.phone) }; if (u.email) ch.email = maskTarget('email', u.email);
+    return send(res, 200, { ticket: signTicket({ u: u.id, p: 'login', x: Date.now() + 600000 }), channels: ch });
+  }
+  if (m === 'POST' && p === '/api/auth/login/send') {
+    if (limited('otpip|' + ip, 20, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
+    const b = await readJson(req), t = readTicket(b.ticket, 'login'); if (!t) return fail(res, 401, 'Your login session expired. Please start again.');
+    const u = await first('users', { id: t.u }); if (!u) return fail(res, 401, 'Your login session expired. Please start again.');
+    const channel = b.channel === 'email' && u.email ? 'email' : 'phone', target = channel === 'email' ? u.email : u.phone;
+    const r = await issueOtp('login', channel, target); if (r.err) return fail(res, r.err, r.msg);
+    return send(res, 200, { sent: true, channel, to: maskTarget(channel, target), expires_in: OTP_TTL / 1000, dev_code: r.dev_code });
+  }
+  if (m === 'POST' && p === '/api/auth/login/verify') {
+    if (limited('otpv|' + ip, 40, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
+    const b = await readJson(req), t = readTicket(b.ticket, 'login'); if (!t) return fail(res, 401, 'Your login session expired. Please start again.');
+    const u = await first('users', { id: t.u }); if (!u) return fail(res, 401, 'Your login session expired. Please start again.');
+    const bad = await checkOtp('login', b.channel === 'email' && u.email ? u.email : u.phone, b.code); if (bad) return fail(res, bad.code, bad.msg);
     return startSession(req, res, u.id, { user: { name: u.name, phone: u.phone, email: u.email } });
+  }
+  if (m === 'POST' && p === '/api/auth/reset/start') {
+    if (limited('otpip|' + ip, 20, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
+    const b = await readJson(req), channel = b.channel === 'email' ? 'email' : 'phone', u = await findUser(String(b.id || '').trim());
+    const target = u ? (channel === 'email' ? u.email : u.phone) : '';
+    let dev;
+    if (target) { const r = await issueOtp('reset', channel, target); if (r.err) return fail(res, r.err, r.msg); dev = r.dev_code; }
+    return send(res, 200, { sent: true, channel, message: 'If an account with these details exists, we have sent a code.', dev_code: target ? dev : undefined });
+  }
+  if (m === 'POST' && p === '/api/auth/reset/verify') {
+    if (limited('otpv|' + ip, 40, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
+    const b = await readJson(req), channel = b.channel === 'email' ? 'email' : 'phone', u = await findUser(String(b.id || '').trim());
+    const target = u ? (channel === 'email' ? u.email : u.phone) : '';
+    if (!target) return fail(res, 400, 'That code is not correct.');
+    const bad = await checkOtp('reset', target, b.code); if (bad) return fail(res, bad.code, bad.msg);
+    return send(res, 200, { reset_ticket: signTicket({ u: u.id, p: 'reset', h: String(u.pass_hash).slice(0, 12), x: Date.now() + 600000 }) });
+  }
+  if (m === 'POST' && p === '/api/auth/reset/finish') {
+    if (limited('otpv|' + ip, 40, 3600000)) return fail(res, 429, 'Too many attempts. Please try again later.');
+    const b = await readJson(req), t = readTicket(b.reset_ticket, 'reset'), np = String(b.new_password || '');
+    if (!t) return fail(res, 401, 'This reset link expired. Please start again.');
+    if (np.length < 8 || np.length > 100) return fail(res, 400, 'Password must be at least 8 characters.');
+    const u = await first('users', { id: t.u });
+    if (!u || String(u.pass_hash).slice(0, 12) !== t.h) return fail(res, 401, 'This reset link was already used. Please start again.');
+    const salt = crypto.randomBytes(16).toString('hex');
+    await store.update('users', { id: u.id }, { pass_salt: salt, pass_hash: hashPw(np, salt) });
+    await store.remove('sessions', { user_id: u.id }); // log out every device
+    return send(res, 200, { ok: true });
   }
   if (m === 'POST' && p === '/api/auth/logout') {
     const sid = cookieOf(req, 'ht_sid'); if (sid) await store.remove('sessions', { hash: sidHash(sid) });

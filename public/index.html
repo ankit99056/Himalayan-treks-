@@ -1099,19 +1099,52 @@ function openAM(){$('am').hidden=false;ME?showAcct():showAuth('in');$('ax').focu
 function closeAM(){$('am').hidden=true}
 function setMe(u){ME=u;var l=$('lg');l.hidden=!API_BASE;l.textContent=u?'Hi, '+u.name.split(' ')[0]:'Log in';
  if(u){if(!$('nm').value)$('nm').value=u.name;if(!$('ph').value)$('ph').value=u.phone;if(!$('em').value)$('em').value=u.email||''}}
-function authErr(e){return e.message==='Failed to fetch'?'We could not reach the server. Please try again.':e.message}
+function authErr(e){return e.message==='Failed to fetch'?'We could not reach the server. Please try again.':e.message==='off'?'Login and sign up work on the live website. This preview has no server.':e.message}
+function E(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+var CH=null;
+function getCh(){return CH?Promise.resolve(CH):apiCall('GET','/api/auth/channels').then(function(c){CH=c;return c},function(){return{phone:true,email:true}})}
+function chPick(o,def){var h='<div style="display:grid;gap:8px;margin:8px 0">',k;for(k in o)h+='<label style="display:flex;gap:8px;align-items:center;padding:10px 12px;border:1px solid #cfd8dc;border-radius:10px;cursor:pointer"><input type="radio" name="ch" value="'+k+'"'+(k===def?' checked':'')+'> <span>'+o[k]+'</span></label>';return h+'</div>'}
+function chVal(){var r=$('af').querySelector('input[name=ch]:checked');return r?r.value:'phone'}
+function bk(fn){var b=document.createElement('button');b.className='btn alt2';b.style.cssText='margin-top:8px;width:100%';b.textContent='Back';b.onclick=fn;return b}
+function codeScreen(title,to,verify,resend,back){
+ aMdl(title,'<p class="small">We sent a 6-digit code to <b id="cto"></b>. It works for 10 minutes.</p><input id="ac" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code" style="letter-spacing:6px;text-align:center;font-size:20px"><button class="btn" id="cg" style="margin-top:14px;width:100%">Verify</button><button class="btn alt2" id="cr" style="margin-top:8px;width:100%" disabled>Resend code</button><div class="msg2" id="amsg"></div>');
+ $('cto').textContent=to;$('af').appendChild(bk(back));$('ac').focus();
+ var left=45,tm=null;function tick(){var b=$('cr');if(!b){clearInterval(tm);return}if(left>0){b.disabled=true;b.textContent='Resend code in '+left+'s';left--}else{clearInterval(tm);b.disabled=false;b.textContent='Resend code'}}
+ function run(){clearInterval(tm);left=45;tick();tm=setInterval(tick,1000)}run();
+ function go(){var c=$('ac').value.replace(/\D/g,'');if(c.length!==6){$('amsg').textContent='Please enter the 6-digit code.';return}$('amsg').textContent='Please wait…';verify(c).catch(function(e){$('amsg').textContent=authErr(e)})}
+ $('cg').onclick=go;$('ac').onkeydown=function(e){if(e.key==='Enter')go()};
+ $('cr').onclick=function(){$('amsg').textContent='Sending…';resend().then(function(){$('amsg').textContent='A new code was sent.';run()},function(e){$('amsg').textContent=authErr(e)})}}
 function showAuth(mode){var up=mode==='up';
+ getCh().then(function(c){
  aMdl(up?'Create account':'Log in','<div class="tabs2"><button id="ti" class="'+(up?'':'on')+'">Log in</button><button id="tu" class="'+(up?'on':'')+'">Sign up</button></div>'+
- (up?'<label for="an">Full name</label><input id="an" autocomplete="name">':'')+'<label for="ap">Phone number</label><input id="ap" type="tel" autocomplete="tel">'+
- (up?'<label for="ae">Email (optional)</label><input id="ae" type="email" autocomplete="email">':'')+
+ (up?'<label for="an">Full name</label><input id="an" autocomplete="name"><label for="ap">Phone number</label><input id="ap" type="tel" autocomplete="tel"><label for="ae">Email</label><input id="ae" type="email" autocomplete="email">':'<label for="ap">Phone number or email</label><input id="ap" autocomplete="username">')+
  '<label for="aw">Password'+(up?' (at least 8 characters)':'')+'</label><input id="aw" type="password" autocomplete="'+(up?'new-password':'current-password')+'">'+
- '<button class="btn" id="ag" style="margin-top:14px;width:100%">'+(up?'Create my account':'Log in')+'</button><div class="msg2" id="amsg"></div>'+
- (up?'':'<p class="small">Forgot your password? Message us on WhatsApp and we will reset it for you.</p>'));
+ (up?'<p class="small" style="margin:12px 0 0">Send my one-time code (OTP) by:</p>'+chPick({phone:'Phone (SMS)',email:'Email'},c.phone||!c.email?'phone':'email'):'')+
+ '<button class="btn" id="ag" style="margin-top:14px;width:100%">'+(up?'Send OTP':'Continue')+'</button><div class="msg2" id="amsg"></div>'+
+ (up?'':'<p class="small"><a href="#" id="fp">Forgot your password?</a></p>'));
  $('ti').onclick=function(){showAuth('in')};$('tu').onclick=function(){showAuth('up')};
- function go(){var body=up?{name:$('an').value,phone:$('ap').value,email:$('ae').value,password:$('aw').value}:{phone:$('ap').value,password:$('aw').value};
-  $('amsg').textContent='Please wait…';
-  apiCall('POST',up?'/api/auth/register':'/api/auth/login',body).then(function(r){setMe(r.user);showAcct()},function(e){$('amsg').textContent=authErr(e)})}
- $('ag').onclick=go;$('aw').onkeydown=function(e){if(e.key==='Enter')go()}}
+ if(!up)$('fp').onclick=function(e){e.preventDefault();showForgot()};
+ function go(){$('amsg').textContent='Please wait…';
+  if(up){var b={name:$('an').value,phone:$('ap').value,email:$('ae').value,password:$('aw').value,channel:chVal()};
+   var send=function(){return apiCall('POST','/api/auth/signup/start',b)};
+   send().then(function(r){codeScreen('Confirm your '+(b.channel==='email'?'email':'phone'),r.to,function(code){var v=Object.assign({code:code},b);return apiCall('POST','/api/auth/signup/verify',v).then(function(x){setMe(x.user);showAcct()})},send,function(){showAuth('up')})},function(e){$('amsg').textContent=authErr(e)})}
+  else{apiCall('POST','/api/auth/login/start',{id:$('ap').value,password:$('aw').value}).then(function(r){pickLogin(r)},function(e){$('amsg').textContent=authErr(e)})}}
+ $('ag').onclick=go;$('aw').onkeydown=function(e){if(e.key==='Enter')go()}})}
+function pickLogin(r){var o={};if(r.channels.phone)o.phone='SMS to '+E(r.channels.phone);if(r.channels.email)o.email='Email to '+E(r.channels.email);
+ aMdl('Get your code','<p class="small">Your password is correct. Choose where to receive your one-time code (OTP).</p>'+chPick(o,'phone')+'<button class="btn" id="ls" style="width:100%">Send OTP</button><div class="msg2" id="amsg"></div>');
+ $('af').appendChild(bk(function(){showAuth('in')}));
+ var ch;function send(){return apiCall('POST','/api/auth/login/send',{ticket:r.ticket,channel:ch})}
+ $('ls').onclick=function(){ch=chVal();$('amsg').textContent='Sending…';send().then(function(s){
+  codeScreen('Enter your code',s.to,function(code){return apiCall('POST','/api/auth/login/verify',{ticket:r.ticket,channel:ch,code:code}).then(function(x){setMe(x.user);showAcct()})},send,function(){pickLogin(r)})},function(e){$('amsg').textContent=authErr(e)})}}
+function showForgot(){getCh().then(function(c){
+ aMdl('Forgot password','<p class="small">Enter your phone number or email. We will send a one-time code (OTP) to confirm it is you, then you can create a new password.</p><label for="fi">Phone number or email</label><input id="fi" autocomplete="username">'+chPick({phone:'Send OTP by SMS to my phone',email:'Send OTP to my email'},c.phone||!c.email?'phone':'email')+'<button class="btn" id="fs" style="width:100%">Send OTP</button><div class="msg2" id="amsg"></div>');
+ $('af').appendChild(bk(function(){showAuth('in')}));
+ var id,ch;function send(){return apiCall('POST','/api/auth/reset/start',{id:id,channel:ch})}
+ $('fs').onclick=function(){id=$('fi').value;ch=chVal();if(!id.trim()){$('amsg').textContent='Please enter your phone number or email.';return}$('amsg').textContent='Sending…';
+  send().then(function(s){codeScreen('Enter your code',s.to||'you',function(code){return apiCall('POST','/api/auth/reset/verify',{id:id,channel:ch,code:code}).then(function(x){newPw(x.reset_ticket)})},send,showForgot)},function(e){$('amsg').textContent=authErr(e)})}})}
+function newPw(t){aMdl('Create new password','<p class="small">Code confirmed. Choose a new password.</p><label for="n1">New password (at least 8 characters)</label><input id="n1" type="password" autocomplete="new-password"><label for="n2">Repeat new password</label><input id="n2" type="password" autocomplete="new-password"><button class="btn" id="ns" style="margin-top:14px;width:100%">Save new password</button><div class="msg2" id="amsg"></div>');
+ $('ns').onclick=function(){if($('n1').value!==$('n2').value){$('amsg').textContent='The two passwords do not match.';return}$('amsg').textContent='Please wait…';
+  apiCall('POST','/api/auth/reset/finish',{reset_ticket:t,new_password:$('n1').value}).then(function(){aMdl('Password changed','<p>Your password was changed. Please log in with your new password.</p><button class="btn" id="ok" style="width:100%">Log in</button>');$('ok').onclick=function(){showAuth('in')}},function(e){$('amsg').textContent=authErr(e)})}}
 function showAcct(){
  aMdl('My account','<p>Signed in as <b></b><br><span class="small"></span></p><h4 style="margin:14px 0 4px">My bookings</h4><div id="al" class="small">Loading…</div><div class="btns2"><button class="btn alt2" id="cp">Change password</button><button class="btn" id="lo">Log out</button></div><div class="msg2" id="amsg"></div>');
  var q=$('af').querySelector('b');q.textContent=ME.name;$('af').querySelector('span').textContent='Phone '+ME.phone+(ME.email?' · '+ME.email:'');
@@ -1279,7 +1312,8 @@ var SVGS={
  sangam:sv('m','#cfeaf5','#7ac0d8','<circle cx="250" cy="40" r="18" fill="#fff6d6"/><path d="M0 100 Q60 90 120 110 T170 150 L150 180 H0Z" fill="#3f8fbf"/><path d="M320 96 Q260 90 200 112 T170 150 L190 180 H320Z" fill="#5fae8f"/><path d="M150 180 L170 150 L190 180Z" fill="#4a9fb0"/><path d="M0 100 Q60 90 120 110" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/><path d="M320 96 Q260 90 200 112" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/><path d="M130 140 q22 10 44 0 l-6 8 h-32z" fill="#7a4a30"/><path d="M152 140 V118 L168 140Z" fill="#fff3d0"/><g fill="none" stroke="#335" stroke-width="1.5"><path d="M60 40 q6 -6 12 0 q6 -6 12 0"/><path d="M110 28 q5 -5 10 0 q5 -5 10 0"/></g>')
 };
 SVGS.ruins=SVGS.stupa;
-function art(p){var d=E('div','bn-art');d.innerHTML=SVGS[p.k]||SVGS.shikhara;var s=d.firstChild;s.setAttribute('aria-label',p.n);var im=document.createElement('img');im.alt=p.n;im.loading='lazy';im.src='banaras/'+p.id+'.jpg';var tag=E('i',0,'Illustration');im.onload=function(){tag.hidden=true};im.onerror=function(){im.remove()};d.appendChild(im);d.appendChild(tag);return d}
+var ARTN=0;var BN_HAVE=[];/* ids of places whose photo file exists in public/banaras/ (see BANARAS_PHOTOS.md) */
+function art(p){var d=E('div','bn-art');var U='g'+(++ARTN);d.innerHTML=(SVGS[p.k]||SVGS.shikhara).replace(/id="bg(\w)"/,'id="bg$1'+U+'"').replace(/url\(#bg(\w)\)/,'url(#bg$1'+U+')');var s=d.firstChild;s.setAttribute('aria-label',p.n);var tag=E('i',0,'Illustration');d.appendChild(tag);if(BN_HAVE.indexOf(p.id)<0)return d;var im=document.createElement('img');im.alt=p.n;im.loading='lazy';im.src='/banaras/'+p.id+'.jpg';im.onload=function(){tag.hidden=true};im.onerror=function(){im.remove()};d.insertBefore(im,tag);return d}
 /* ---------- cost estimate ---------- */
 var ROOM={b:1400,s:3200,c:7500},FOOD={b:450,s:850,c:1500},LV={b:'Budget',s:'Standard',c:'Comfort'};
 function est(p,tr,lv,gd){tr=Math.max(1,Math.min(60,Math.floor(tr)||1));var rooms=Math.ceil(tr/2),vf=tr<=4?1:tr<=7?1.45:2.2*Math.ceil(tr/12);
@@ -1465,6 +1499,8 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 },true);
 window.addEventListener('hashchange',function(){if(V[location.hash])setView(location.hash);else if(cur)setView(null)});
 if(V[location.hash])setView(location.hash);
+var PP={'/banaras':'#banaras','/reviews':'#reviews','/upcoming':'#upcoming','/treks':'#itinerary','/about':'#about','/faq':'#help','/contact':'#contact'},pth=PP[location.pathname.replace(/\/+$/,'')];
+if(pth&&!location.hash){if(V[pth])setView(pth);else setTimeout(function(){var e=document.querySelector(pth);if(e)e.scrollIntoView()},400)}
 })();
 
 </script>
