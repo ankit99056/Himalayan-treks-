@@ -136,7 +136,7 @@ const j = async (m, p, body, tok) => { const r = await fetch(B + p, { method: m,
   r = await j('GET', '/api/config/payment'); assert.equal(r.s, 200); assert.equal(r.d.upi_id, 'test@upi'); assert.equal(r.d.advance_percent, 25);
   x = await fetch(B + '/api/admin/export.csv', { headers: { Authorization: 'Bearer ' + tok } }); xt = await x.text(); assert.ok(xt.includes('Payment status') && xt.includes('UTR123456789'));
   let limited = false; for (let i = 0; i < 60; i++) { r = await j('POST', '/api/inquiries', { name: 'Rate Test', phone: '9111111111', trek: 1 }); if (r.s === 429) limited = true } assert.ok(limited);
-  r = await j('GET', '/api/upcoming'); assert.equal(r.s, 200); assert.equal(r.d[0].reg_date, '2026-12-25');
+  r = await j('GET', '/api/upcoming'); assert.equal(r.s, 200); assert.equal(r.d[0].reg_date, '2027-01-08');
   r = await j('PUT', '/api/admin/upcoming/11', { reg_date: '2026-12-20' }); assert.equal(r.s, 401);
   r = await j('PUT', '/api/admin/upcoming/11', { reg_date: '2027-02-01' }, tok); assert.equal(r.s, 400);
   r = await j('PUT', '/api/admin/upcoming/11', { reg_date: '2026-12-18' }, tok); assert.equal(r.s, 200);

@@ -119,7 +119,7 @@ for (const [url, file, type, cache] of [
 const NOT_FOUND_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Page not found – Himalayan Treks</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f2a47;color:#fff;font:18px/1.6 system-ui,sans-serif;text-align:center;padding:20px}a{color:#fff;background:#d9561e;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;margin-top:14px}</style></head><body><div><h1>This page could not be found</h1><p>The trail you are looking for does not exist.</p><a href="/">Back to Himalayan Treks</a></div></body></html>';
 
 const UPCOMING_SEED = [{ k: 11, title: 'Manali Strangers Trip in New Year 2027', tag: 'Travel with Strangers... Return with Friends',
-  intro: 'Start the New Year with strangers, mountains, friendship and unforgettable memories!', start_date: '2027-01-09', end_date: '2027-01-13', reg_date: '2026-12-25', shown: 1 }];
+  intro: 'Start the New Year with strangers, mountains, friendship and unforgettable memories!', start_date: '2027-01-29', end_date: '2027-02-02', reg_date: '2027-01-08', shown: 1 }];
 // ----- one-time codes (OTP) -----
 const OTP_TEST_ECHO = process.env.OTP_TEST_ECHO === '1'; // tests only: returns the code in the reply. NEVER set this on the live website.
 const OTP_TTL = 600000, OTP_COOLDOWN = Number(process.env.OTP_COOLDOWN_MS || 45000), OTP_TRIES = 5;
