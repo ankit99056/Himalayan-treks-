@@ -192,7 +192,9 @@ Customers who are logged in can write a review on the website (menu: Rating and 
 - Codes last 10 minutes, allow 5 wrong tries, and can be re-sent after 45 seconds. SMS is not used.
 - Older accounts that were created without an email cannot reset by email; reset those from the admin page.
 
-Codes only send once you add an email sender: create a Resend or Brevo account, verify your sender, then set `RESEND_API_KEY` (or `BREVO_API_KEY`) and `EMAIL_FROM` as Secrets in Cloudflare (Worker, Settings, Variables and Secrets), never in GitHub. Run the SQL in `supabase/schema.sql` once if you use Supabase (it adds the `otps` table).
+**Easiest (free, uses your own Gmail):** follow `google-drive/EMAIL-OTP-SETUP.txt`. It sets `EMAIL_WEBHOOK_URL` and `EMAIL_WEBHOOK_SECRET`. About 100 codes a day.
+
+Or, for more volume, add an email service: create a Resend or Brevo account, verify your sender, then set `RESEND_API_KEY` (or `BREVO_API_KEY`) and `EMAIL_FROM` as Secrets in Cloudflare (Worker, Settings, Variables and Secrets), never in GitHub. Run the SQL in `supabase/schema.sql` once if you use Supabase (it adds the `otps` table).
 
 ## Google Search Console and sitemap
 

@@ -29,4 +29,4 @@ Every time files change on GitHub, Cloudflare publishes the new version by itsel
 
 ## Email OTP and sitemap settings
 
-Add these as Secrets: `RESEND_API_KEY` (or `BREVO_API_KEY`) and `EMAIL_FROM`. Add `SITE_URL` as a variable (your website address, no slash at the end). Never add `OTP_TEST_ECHO`. See README.md.
+Easiest: send codes from your Gmail with `EMAIL_WEBHOOK_URL` (Text) and `EMAIL_WEBHOOK_SECRET` (Secret), see `google-drive/EMAIL-OTP-SETUP.txt`. Or add these as Secrets: `RESEND_API_KEY` (or `BREVO_API_KEY`) and `EMAIL_FROM`. Add `SITE_URL` as a variable (your website address, no slash at the end). Never add `OTP_TEST_ECHO`. See README.md.

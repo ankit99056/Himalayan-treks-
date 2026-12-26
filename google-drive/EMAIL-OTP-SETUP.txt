@@ -1,0 +1,19 @@
+SEND SIGN UP AND PASSWORD RESET CODES FROM YOUR OWN GMAIL (free, 5 minutes)
+
+1. Open https://script.google.com and sign in with himalayantrekss@gmail.com.
+2. Click New project. Delete everything in the editor and paste the whole of EmailCode.gs.
+3. Change 'change-this-secret' to a long secret of your own (letters and numbers). Keep a copy.
+4. Click Save, then Deploy > New deployment > type: Web app.
+   Execute as: Me.  Who has access: Anyone.  Click Deploy.
+5. Google asks for permission to send email. Click Authorize and Allow
+   (if you see "Google hasn't verified this app": Advanced > Go to project > Allow).
+6. Copy the Web app URL (it ends with /exec).
+7. In Cloudflare: Workers & Pages > your site > Settings > Variables and Secrets. Add:
+     EMAIL_WEBHOOK_URL     = the /exec URL        (type: Text)
+     EMAIL_WEBHOOK_SECRET  = the same secret      (type: Secret)
+8. Deploy again. Now sign up and forgot password send the code by email.
+
+Notes:
+- Gmail allows about 100 of these emails a day. For more, use Resend or Brevo (see README.md).
+- Codes may land in Spam the first time. Ask customers to check Spam.
+- If you change the script later: Deploy > Manage deployments > edit > New version.
