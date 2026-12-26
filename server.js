@@ -134,7 +134,7 @@ function readTicket(t, purpose) {
 }
 function otpChannels() {
   const e = process.env;
-  return { email: OTP_TEST_ECHO || !!((e.RESEND_API_KEY || e.BREVO_API_KEY) && e.EMAIL_FROM) };
+  return { email: OTP_TEST_ECHO || !!(e.EMAIL_WEBHOOK_URL || ((e.RESEND_API_KEY || e.BREVO_API_KEY) && e.EMAIL_FROM)) };
 }
 async function postJson(url, headers, body) {
   const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
@@ -148,6 +148,10 @@ async function deliverOtp(channel, target, code) {
     {
       const from = (e.EMAIL_FROM || '').trim(), subject = 'Your Himalayan Treks verification code';
       const text = 'Your Himalayan Treks verification code is ' + code + '.\nIt is valid for 10 minutes. Please do not share it with anyone.\nIf you did not ask for this code, you can ignore this email.';
+      if (e.EMAIL_WEBHOOK_URL) { // sends through your own Gmail with a small Google Apps Script (google-drive/EmailCode.gs)
+        const r = await postJson(e.EMAIL_WEBHOOK_URL, { 'Content-Type': 'text/plain' }, { secret: e.EMAIL_WEBHOOK_SECRET || '', to: target, subject, text });
+        return r.ok && !!(r.j && r.j.ok);
+      }
       if (e.RESEND_API_KEY && from) return (await postJson('https://api.resend.com/emails', { Authorization: 'Bearer ' + e.RESEND_API_KEY }, { from, to: [target], subject, text })).ok;
       if (e.BREVO_API_KEY && from) {
         const mm = /^(.*)<(.+)>$/.exec(from), sender = mm ? { name: mm[1].trim().replace(/"/g, '') || 'Himalayan Treks', email: mm[2].trim() } : { name: 'Himalayan Treks', email: from };
@@ -165,7 +169,7 @@ async function issueOtp(purpose, channel, target) {
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   if (!OTP_TEST_ECHO) {
     const ok = await deliverOtp(channel, target, code);
-    if (ok === null) return { err: 503, msg: 'Sending email codes is not set up yet. Please message us on WhatsApp at +91 9905617225.' };
+    if (ok === null) return { err: 503, msg: 'Sending email codes is not set up yet. Please message us on WhatsApp at +91 9905617225 and we will create your account.' };
     if (!ok) return { err: 502, msg: 'We could not send the code right now. Please try again in a minute.' };
   }
   await store.remove('otps', { expires: { lt: Date.now() } });
